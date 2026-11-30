@@ -171,6 +171,35 @@ fn subscribe_unknown_plan_fails() {
     );
 }
 
+#[test]
+fn subscribe_fails_when_subscriber_balance_is_insufficient() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let subscriber = Address::generate(c.env);
+    let initial_balance = PRICE - 1;
+    c.token_admin.mint(&subscriber, &initial_balance);
+    c.token
+        .approve(&subscriber, &c.contract_id, &PRICE, &APPROVE_UNTIL);
+
+    assert_eq!(c.client.plan_count(), 1);
+
+    let res = c.client.try_subscribe(&subscriber, &plan_id);
+    assert!(res.is_err());
+
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(
+        c.client.try_get_subscription(&1),
+        Err(Ok(Error::SubscriptionNotFound))
+    );
+
+    assert_eq!(c.client.plan_count(), 1);
+    assert_eq!(c.token.balance(&subscriber), initial_balance);
+    assert_eq!(c.token.balance(&c.merchant), 0);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
+}
+
 // ---------------------------------------------------------------- charging
 
 #[test]
