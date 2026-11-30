@@ -1,0 +1,26 @@
+{
+  "name": "@standing-order/keeper",
+  "version": "0.1.0",
+  "description": "Keeper bot that calls charge on due Standing Order subscriptions",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node --env-file=.env dist/index.js",
+    "once": "node --env-file=.env dist/index.js --once",
+    "dev": "tsx --env-file=.env src/index.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0"
+  }
+}

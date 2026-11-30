@@ -1,0 +1,32 @@
+name: Keeper CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/keeper/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/keeper.yml"
+  pull_request:
+    paths:
+      - "apps/keeper/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/keeper.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck -w apps/keeper
+      - run: npm run build -w apps/keeper
