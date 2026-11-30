@@ -14,5 +14,13 @@
     "start": "node --env-file=.env dist/index.js",
     "once": "node --env-file=.env dist/index.js --once",
     "dev": "tsx --env-file=.env src/index.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0"
   }
 }
