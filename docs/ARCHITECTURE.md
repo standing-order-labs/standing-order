@@ -68,6 +68,8 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 
 TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 
+Keepers and users can also call the permissionless `bump_subscription(sub_id)` entrypoint to extend the TTL of both `Sub(sub_id)` and its linked `Plan(plan_id)` (plus instance storage) without modifying any stored values.
+
 `SubscriptionsOf(subscriber)` grows linearly with the number of subscriptions created by that subscriber (both active and cancelled entries remain in creation order). `list_subscriptions(subscriber, start, limit)` reads this key, extends its TTL when present, and returns a 0-based page of up to `limit` subscription ids (or an empty list if `limit == 0` or `start` is out of range).
 
 ## Authorization model
@@ -84,7 +86,7 @@ TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
 | `charge`          | none (permissionless)     | Reverts with `ContractPaused` while paused                     |
-
+| `bump_subscription` | none (permissionless) | Extends TTL on subscription and plan without modifying state; remains allowed while paused |
 `charge` is safe to leave open because the destination, amount and timing are fixed by the plan and the schedule, not by the caller. Admin control is intentionally narrow: an admin can only transfer the role in two steps (`nominate_admin` then `accept_admin`) or toggle the pause switch, and cannot custody funds, alter plans, or block `cancel`.
 
 ## Error codes
@@ -116,8 +118,8 @@ TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 | Malicious token contract | A merchant can set any token address. Frontends must only offer vetted tokens. Allow-listing is on the roadmap. |
 | Keeper griefing | Failed charges revert cleanly. No funds or state at risk. |
 | Time manipulation | Uses ledger timestamp, which validators cannot skew meaningfully relative to a 1-hour minimum period. |
-| Storage expiry | Entries extend TTL on use. A subscription not touched for >30 days may archive and must be restored. Tracked in the backlog. |
-| Upgrades / admin | No upgrade path. Optional admin role (`init_admin`) supports two-step transfer and emergency `pause`/`unpause` without blocking `cancel`. |
+| Storage expiry | Entries extend TTL on use, and `bump_subscription(sub_id)` extends both a subscription and its plan without modifying values. An entry not touched for >30 days may archive and must be restored at the ledger level. |
+| Upgrades / admin | None in v0.1 by design. |
 
 ## Design decisions
 

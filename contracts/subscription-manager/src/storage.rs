@@ -1,6 +1,9 @@
 use soroban_sdk::{Address, Env, Vec};
 
-use crate::types::{DataKey, Plan, Subscription};
+use crate::{
+    types::{DataKey, Plan, Subscription},
+    Error,
+};
 
 const DAY_IN_LEDGERS: u32 = 17_280;
 const TTL_THRESHOLD: u32 = 15 * DAY_IN_LEDGERS;
@@ -105,6 +108,11 @@ pub fn is_paused(env: &Env) -> bool {
 
 pub fn set_paused(env: &Env, paused: bool) {
     env.storage().instance().set(&DataKey::Paused, &paused);
+pub fn bump_subscription(env: &Env, sub_id: u64) -> Result<(), Error> {
+    let sub = get_sub(env, sub_id).ok_or(Error::SubscriptionNotFound)?;
+    let _plan = get_plan(env, sub.plan_id).ok_or(Error::PlanNotFound)?;
+    extend_instance(env);
+    Ok(())
 }
 
 pub fn get_subscriptions_of(env: &Env, subscriber: &Address) -> Vec<u64> {
