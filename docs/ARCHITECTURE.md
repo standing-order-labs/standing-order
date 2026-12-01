@@ -55,14 +55,17 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 
 ## Storage layout
 
-| Key                | Storage    | Value          | Notes                         |
-| ------------------ | ---------- | -------------- | ----------------------------- |
-| `PlanCount`        | instance   | `u64`          | Last issued plan id           |
-| `SubCount`         | instance   | `u64`          | Last issued subscription id   |
-| `Plan(plan_id)`    | persistent | `Plan`         | TTL extended on read/write    |
-| `Sub(sub_id)`      | persistent | `Subscription` | TTL extended on read/write    |
+| Key                          | Storage    | Value          | Notes                                                               |
+| ---------------------------- | ---------- | -------------- | ------------------------------------------------------------------- |
+| `PlanCount`                  | instance   | `u64`          | Last issued plan id                                                 |
+| `SubCount`                   | instance   | `u64`          | Last issued subscription id                                         |
+| `Plan(plan_id)`              | persistent | `Plan`         | TTL extended on read/write                                          |
+| `Sub(sub_id)`                | persistent | `Subscription` | TTL extended on read/write                                          |
+| `SubscriptionsOf(subscriber)` | persistent | `Vec<u64>`    | Ordered list of `sub_id`s for `subscriber`; TTL extended on read/write |
 
 TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
+
+`SubscriptionsOf(subscriber)` grows linearly with the number of subscriptions created by that subscriber (both active and cancelled entries remain in creation order). `list_subscriptions(subscriber, start, limit)` reads this key, extends its TTL when present, and returns a 0-based page of up to `limit` subscription ids (or an empty list if `limit == 0` or `start` is out of range).
 
 ## Authorization model
 

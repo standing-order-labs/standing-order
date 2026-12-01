@@ -42,4 +42,5 @@ pub enum DataKey {
     SubCount,
     Plan(u64),
     Sub(u64),
+    SubscriptionsOf(Address),
 }
