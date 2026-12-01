@@ -470,6 +470,86 @@ fn cancel_requires_subscriber_authorization() {
     assert_eq!(auths[0].0, c.subscriber);
 }
 
+// ------------------------------------------------------------------ ttl bump
+
+#[test]
+fn bump_subscription_extends_both_ttls_and_preserves_values() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let plan_before = c.client.get_plan(&plan_id);
+    let sub_before = c.client.get_subscription(&sub_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+
+    // Advance 16 days so remaining TTL (14 days) drops below the 15-day threshold.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+
+    let (plan_ttl_before, sub_ttl_before) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_before, 14 * day_in_ledgers);
+    assert_eq!(sub_ttl_before, 14 * day_in_ledgers);
+
+    // Clear any mocked auths from setup and call `bump_subscription` without auth.
+    env.set_auths(&[]);
+    c.client.bump_subscription(&sub_id);
+    assert!(env.auths().is_empty());
+
+    let (plan_ttl_after, sub_ttl_after) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_after, ttl_extend_to);
+    assert_eq!(sub_ttl_after, ttl_extend_to);
+
+    // Stored values remain unchanged.
+    assert_eq!(c.client.get_plan(&plan_id), plan_before);
+    assert_eq!(c.client.get_subscription(&sub_id), sub_before);
+}
+
+#[test]
+fn bump_subscription_unknown_subscription_fails() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(
+        c.client.try_bump_subscription(&99),
+        Err(Ok(Error::SubscriptionNotFound))
+    );
+}
+
+#[test]
+fn bump_subscription_missing_plan_fails() {
+    use crate::types::DataKey;
+
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    env.as_contract(&c.contract_id, || {
+        env.storage().persistent().remove(&DataKey::Plan(plan_id));
+    });
+
+    assert_eq!(
+        c.client.try_bump_subscription(&sub_id),
+        Err(Ok(Error::PlanNotFound))
+    );
+}
+
 // ------------------------------------------------ subscriber subscription index
 
 #[test]

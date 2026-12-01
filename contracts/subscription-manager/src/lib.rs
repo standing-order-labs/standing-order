@@ -194,6 +194,13 @@ impl SubscriptionManager {
         Ok(())
     }
 
+    /// Extend the TTL of a subscription and its referenced plan without modifying
+    /// their stored values. Permissionless: anyone (users or keepers) may call
+    /// it to prevent untouched entries from expiring.
+    pub fn bump_subscription(env: Env, sub_id: u64) -> Result<(), Error> {
+        storage::bump_subscription(&env, sub_id)
+    }
+
     // -------------------------------------------------------------------- views
 
     pub fn get_plan(env: Env, plan_id: u64) -> Result<Plan, Error> {
