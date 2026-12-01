@@ -307,6 +307,118 @@ fn charge_blocked_after_plan_deactivated() {
     assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PlanInactive)));
 }
 
+#[test]
+fn two_merchants_and_many_subscribers_do_not_interfere() {
+    let env = Env::default();
+    let c = setup(&env);
+
+    // Plan A: merchant A (c.merchant), amount = PRICE, period = PERIOD
+    let plan_a = new_plan(&c);
+
+    // Plan B: merchant B, distinct schedule and amount
+    let merchant_b = Address::generate(c.env);
+    let price_b = PRICE * 2;
+    let period_b = 2 * PERIOD;
+    let plan_b = c
+        .client
+        .create_plan(&merchant_b, &c.token.address, &price_b, &period_b);
+
+    assert_eq!(c.client.plan_count(), 2);
+
+    // Subscriber 1 (c.subscriber from setup) joins Plan A
+    let sub_1 = c.subscriber.clone();
+    let sub_1_id = c.client.subscribe(&sub_1, &plan_a);
+
+    // Subscriber 2 joins Plan A
+    let sub_2 = Address::generate(c.env);
+    c.token_admin.mint(&sub_2, &(PRICE * 10));
+    c.token
+        .approve(&sub_2, &c.contract_id, &(PRICE * 10), &APPROVE_UNTIL);
+    let sub_2_id = c.client.subscribe(&sub_2, &plan_a);
+
+    // Subscriber 3 joins Plan B
+    let sub_3 = Address::generate(c.env);
+    c.token_admin.mint(&sub_3, &(price_b * 10));
+    c.token
+        .approve(&sub_3, &c.contract_id, &(price_b * 10), &APPROVE_UNTIL);
+    let sub_3_id = c.client.subscribe(&sub_3, &plan_b);
+
+    assert_eq!(c.client.subscription_count(), 3);
+
+    // Initial state after subscribe (first period transferred immediately)
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.token.balance(&merchant_b), price_b);
+    assert_eq!(c.token.balance(&sub_1), PRICE * 9);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 9);
+    assert_eq!(c.token.balance(&sub_3), price_b * 9);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
+
+    // Advance to T = START + PERIOD
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub_1_id));
+    assert!(c.client.is_due(&sub_2_id));
+    assert!(!c.client.is_due(&sub_3_id));
+    assert_eq!(c.client.try_charge(&sub_3_id), Err(Ok(Error::NotDue)));
+
+    // Charge sub_1 and verify sub_2 / sub_3 remain unaffected
+    c.client.charge(&sub_1_id);
+    let s1 = c.client.get_subscription(&sub_1_id);
+    assert_eq!(s1.charges, 2);
+    assert_eq!(s1.next_charge, START + 2 * PERIOD);
+
+    let s2 = c.client.get_subscription(&sub_2_id);
+    assert_eq!(s2.charges, 1);
+    assert_eq!(s2.next_charge, START + PERIOD);
+
+    let s3 = c.client.get_subscription(&sub_3_id);
+    assert_eq!(s3.charges, 1);
+    assert_eq!(s3.next_charge, START + period_b);
+
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 3);
+    assert_eq!(c.token.balance(&sub_1), PRICE * 8);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 9);
+    assert_eq!(c.token.balance(&sub_3), price_b * 9);
+
+    // Charge sub_2 within the same period
+    c.client.charge(&sub_2_id);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 4);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 8);
+
+    // Advance to T = START + 2 * PERIOD
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub_1_id));
+    assert!(c.client.is_due(&sub_2_id));
+    assert!(c.client.is_due(&sub_3_id));
+
+    // Charge sub_1 and sub_3, but leave sub_2 uncharged to prove independent schedules
+    c.client.charge(&sub_1_id);
+    c.client.charge(&sub_3_id);
+
+    // Assert independent next_charge and charges counts
+    let s1_final = c.client.get_subscription(&sub_1_id);
+    assert_eq!(s1_final.charges, 3);
+    assert_eq!(s1_final.next_charge, START + 3 * PERIOD);
+    assert!(!c.client.is_due(&sub_1_id));
+
+    let s2_final = c.client.get_subscription(&sub_2_id);
+    assert_eq!(s2_final.charges, 2);
+    assert_eq!(s2_final.next_charge, START + 2 * PERIOD);
+    assert!(c.client.is_due(&sub_2_id));
+
+    let s3_final = c.client.get_subscription(&sub_3_id);
+    assert_eq!(s3_final.charges, 2);
+    assert_eq!(s3_final.next_charge, START + 2 * period_b);
+    assert!(!c.client.is_due(&sub_3_id));
+
+    // Assert final merchant and subscriber balances
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 5);
+    assert_eq!(c.token.balance(&merchant_b), price_b * 2);
+    assert_eq!(c.token.balance(&sub_1), PRICE * 7);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 8);
+    assert_eq!(c.token.balance(&sub_3), price_b * 8);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
+}
+
 // -------------------------------------------------------------- cancelling
 
 #[test]
