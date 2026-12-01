@@ -1,6 +1,9 @@
 use soroban_sdk::Env;
 
-use crate::types::{DataKey, Plan, Subscription};
+use crate::{
+    types::{DataKey, Plan, Subscription},
+    Error,
+};
 
 const DAY_IN_LEDGERS: u32 = 17_280;
 const TTL_THRESHOLD: u32 = 15 * DAY_IN_LEDGERS;
@@ -74,4 +77,11 @@ pub fn set_sub(env: &Env, id: u64, sub: &Subscription) {
     env.storage()
         .persistent()
         .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+pub fn bump_subscription(env: &Env, sub_id: u64) -> Result<(), Error> {
+    let sub = get_sub(env, sub_id).ok_or(Error::SubscriptionNotFound)?;
+    let _plan = get_plan(env, sub.plan_id).ok_or(Error::PlanNotFound)?;
+    extend_instance(env);
+    Ok(())
 }
