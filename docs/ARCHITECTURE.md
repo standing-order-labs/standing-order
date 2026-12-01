@@ -87,7 +87,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | Risk | Mitigation / status |
 | ---- | ------------------- |
 | Merchant over-charging | Amount fixed in plan; one charge per period; bounded by subscriber allowance. |
-| Stale approvals after cancel | `cancel` stops charges in this contract, but allowances persist on the token. Clients should revoke with `approve(..., 0, ...)`. Tracked in the backlog. |
+| Stale approvals after cancel | `cancel` stops charges in this contract, but allowances persist on the token. Clients should revoke with `approve(..., 0, ...)`; see [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md) and `scripts/revoke-allowance.sh`. |
 | Malicious token contract | A merchant can set any token address. Frontends must only offer vetted tokens. Allow-listing is on the roadmap. |
 | Keeper griefing | Failed charges revert cleanly. No funds or state at risk. |
 | Time manipulation | Uses ledger timestamp, which validators cannot skew meaningfully relative to a 1-hour minimum period. |
