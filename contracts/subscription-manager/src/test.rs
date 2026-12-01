@@ -307,6 +307,199 @@ fn charge_blocked_after_plan_deactivated() {
     assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PlanInactive)));
 }
 
+// ------------------------------------------------------------- free trials
+
+const TRIAL: u64 = 7 * 24 * 3_600;
+
+fn new_trial_plan(c: &Ctx) -> u64 {
+    let plan_id = new_plan(c);
+    c.client.set_trial_period(&plan_id, &TRIAL);
+    plan_id
+}
+
+#[test]
+fn plans_have_no_trial_by_default() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    assert_eq!(c.client.get_plan(&plan_id).trial_period, 0);
+}
+
+#[test]
+fn set_trial_period_updates_plan_and_requires_merchant_auth() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    c.client.set_trial_period(&plan_id, &TRIAL);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(c.client.get_plan(&plan_id).trial_period, TRIAL);
+
+    // Setting it back to zero removes the trial.
+    c.client.set_trial_period(&plan_id, &0);
+    assert_eq!(c.client.get_plan(&plan_id).trial_period, 0);
+}
+
+#[test]
+fn set_trial_period_rejects_unknown_and_inactive_plans() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(
+        c.client.try_set_trial_period(&99, &TRIAL),
+        Err(Ok(Error::PlanNotFound))
+    );
+
+    let plan_id = new_plan(&c);
+    c.client.deactivate_plan(&plan_id);
+    assert_eq!(
+        c.client.try_set_trial_period(&plan_id, &TRIAL),
+        Err(Ok(Error::PlanInactive))
+    );
+}
+
+#[test]
+fn subscribe_during_trial_defers_first_payment() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_trial_plan(&c);
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    // Nothing moves on subscribe.
+    assert_eq!(c.token.balance(&c.merchant), 0);
+    assert_eq!(c.token.balance(&c.subscriber), PRICE * 10);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
+
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 0);
+    assert_eq!(sub.next_charge, START + TRIAL);
+    assert_eq!(sub.status, SubscriptionStatus::Active);
+}
+
+#[test]
+fn trial_boundary_first_charge_due_exactly_when_trial_ends() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_trial_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    // One second before the trial ends: not due.
+    advance(c.env, TRIAL - 1);
+    assert!(!c.client.is_due(&sub_id));
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::NotDue)));
+
+    // At the exact end of the trial the first payment is due.
+    advance(c.env, 1);
+    assert!(c.client.is_due(&sub_id));
+    c.client.charge(&sub_id);
+
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 1);
+    assert_eq!(sub.next_charge, START + TRIAL + PERIOD);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::NotDue)));
+}
+
+#[test]
+fn after_trial_subscription_follows_the_normal_period() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_trial_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    advance(c.env, TRIAL);
+    c.client.charge(&sub_id);
+    advance(c.env, PERIOD - 1);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::NotDue)));
+    advance(c.env, 1);
+    c.client.charge(&sub_id);
+
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 2);
+    assert_eq!(sub.next_charge, START + TRIAL + 2 * PERIOD);
+}
+
+#[test]
+fn late_first_charge_after_trial_is_not_back_billed() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_trial_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    // Keeper only shows up two periods after the trial ended.
+    advance(c.env, TRIAL + 2 * PERIOD);
+    c.client.charge(&sub_id);
+
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 1);
+    assert_eq!(sub.next_charge, START + TRIAL + 3 * PERIOD);
+}
+
+#[test]
+fn cancel_during_trial_means_nothing_is_ever_charged() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_trial_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    advance(c.env, TRIAL - 1);
+    c.client.cancel(&sub_id);
+
+    advance(c.env, 1);
+    assert!(!c.client.is_due(&sub_id));
+    assert_eq!(
+        c.client.try_charge(&sub_id),
+        Err(Ok(Error::SubscriptionNotActive))
+    );
+    assert_eq!(c.token.balance(&c.merchant), 0);
+    assert_eq!(c.token.balance(&c.subscriber), PRICE * 10);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 0);
+}
+
+#[test]
+fn trial_change_applies_only_to_new_subscriptions() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    // Subscribed before the trial existed: paid immediately.
+    let paid = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.set_trial_period(&plan_id, &TRIAL);
+
+    let other = Address::generate(c.env);
+    c.token_admin.mint(&other, &(PRICE * 2));
+    c.token
+        .approve(&other, &c.contract_id, &(PRICE * 2), &APPROVE_UNTIL);
+    let trial = c.client.subscribe(&other, &plan_id);
+
+    let paid_sub = c.client.get_subscription(&paid);
+    assert_eq!(paid_sub.charges, 1);
+    assert_eq!(paid_sub.next_charge, START + PERIOD);
+
+    let trial_sub = c.client.get_subscription(&trial);
+    assert_eq!(trial_sub.charges, 0);
+    assert_eq!(trial_sub.next_charge, START + TRIAL);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+}
+
+#[test]
+fn removing_the_trial_restores_immediate_first_payment() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_trial_plan(&c);
+    c.client.set_trial_period(&plan_id, &0);
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 1);
+    assert_eq!(sub.next_charge, START + PERIOD);
+}
+
 #[test]
 fn two_merchants_and_many_subscribers_do_not_interfere() {
     let env = Env::default();

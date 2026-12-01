@@ -17,6 +17,13 @@ pub struct PlanDeactivated {
 }
 
 #[contractevent]
+pub struct TrialPeriodSet {
+    #[topic]
+    pub plan_id: u64,
+    pub trial_period: u64,
+}
+
+#[contractevent]
 pub struct Subscribed {
     #[topic]
     pub sub_id: u64,

@@ -4,7 +4,8 @@
 //!
 //! * A **merchant** publishes a [`Plan`] (token, amount, period).
 //! * A **subscriber** calls [`SubscriptionManager::subscribe`], pays the first period
-//!   immediately, and grants this contract a token allowance for later periods.
+//!   immediately (or starts a free trial if the plan has one), and grants this
+//!   contract a token allowance for later periods.
 //! * **Anyone** (a keeper bot, the merchant, the subscriber) may call
 //!   [`SubscriptionManager::charge`] once a period has elapsed. Funds always move
 //!   directly from subscriber to merchant; the contract never holds balances.
@@ -59,6 +60,7 @@ impl SubscriptionManager {
             token: token.clone(),
             amount,
             period,
+            trial_period: 0,
             active: true,
         };
         storage::set_plan(&env, plan_id, &plan);
@@ -90,11 +92,34 @@ impl SubscriptionManager {
         Ok(())
     }
 
+    /// Set the free-trial length (in seconds) for new subscriptions to a plan.
+    /// `0` removes the trial. Subscriptions that already exist keep their
+    /// schedule. Requires the merchant's authorization.
+    pub fn set_trial_period(env: Env, plan_id: u64, trial_period: u64) -> Result<(), Error> {
+        let mut plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        plan.merchant.require_auth();
+        if !plan.active {
+            return Err(Error::PlanInactive);
+        }
+
+        storage::extend_instance(&env);
+        plan.trial_period = trial_period;
+        storage::set_plan(&env, plan_id, &plan);
+        events::TrialPeriodSet {
+            plan_id,
+            trial_period,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
     // -------------------------------------------------------------- subscribers
 
-    /// Subscribe to a plan. The first period is paid immediately and directly to
-    /// the merchant. To allow later charges the subscriber must also call the
-    /// token's `approve(subscriber, <this contract>, amount, live_until_ledger)`.
+    /// Subscribe to a plan. Without a trial, the first period is paid immediately
+    /// and directly to the merchant. If the plan has a `trial_period`, nothing is
+    /// paid now and the first charge becomes due when the trial ends. To allow
+    /// later charges the subscriber must also call the token's
+    /// `approve(subscriber, <this contract>, amount, live_until_ledger)`.
     pub fn subscribe(env: Env, subscriber: Address, plan_id: u64) -> Result<u64, Error> {
         subscriber.require_auth();
         let plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
@@ -102,19 +127,25 @@ impl SubscriptionManager {
             return Err(Error::PlanInactive);
         }
 
-        token::TokenClient::new(&env, &plan.token).transfer(
-            &subscriber,
-            &plan.merchant,
-            &plan.amount,
-        );
+        let now = env.ledger().timestamp();
+        let (next_charge, charges) = if plan.trial_period == 0 {
+            token::TokenClient::new(&env, &plan.token).transfer(
+                &subscriber,
+                &plan.merchant,
+                &plan.amount,
+            );
+            (now.saturating_add(plan.period), 1)
+        } else {
+            (now.saturating_add(plan.trial_period), 0)
+        };
 
         storage::extend_instance(&env);
         let sub_id = storage::next_sub_id(&env);
         let sub = Subscription {
             plan_id,
             subscriber: subscriber.clone(),
-            next_charge: env.ledger().timestamp().saturating_add(plan.period),
-            charges: 1,
+            next_charge,
+            charges,
             status: SubscriptionStatus::Active,
         };
         storage::set_sub(&env, sub_id, &sub);

@@ -8,7 +8,7 @@
 
 ## Non-goals (v0.1)
 
-Fiat on/off-ramps, invoicing, proration, trials, usage-based billing, off-chain notifications. See the [roadmap](ROADMAP.md).
+Fiat on/off-ramps, invoicing, proration, first-period discounts, usage-based billing, off-chain notifications. See the [roadmap](ROADMAP.md).
 
 ## Components
 
@@ -32,7 +32,7 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Active: subscribe (first period paid)
+    [*] --> Active: subscribe (first period paid, or free trial started)
     Active --> Active: charge (when due)
     Active --> Cancelled: cancel (subscriber)
     Cancelled --> [*]
@@ -42,14 +42,17 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 
 ## Payment flow
 
-1. `subscribe` calls `token.transfer(subscriber, merchant, amount)` under the subscriber's authorization.
+1. `subscribe` calls `token.transfer(subscriber, merchant, amount)` under the subscriber's authorization. If the plan has a free trial, `subscribe` moves no funds and the first payment is pulled by `charge` when the trial ends.
 2. The subscriber separately calls `token.approve(subscriber, contract, allowance, live_until_ledger)`.
 3. `charge` calls `token.transfer_from(spender = contract, from = subscriber, to = merchant, amount)`. The allowance caps total exposure and expires on its own.
 4. If the transfer fails, `charge` returns `PaymentFailed` and no state changes.
 
 ## Scheduling rules
 
-- `next_charge = subscribe_time + period` at enrolment.
+- Without a trial (`trial_period == 0`, the default): the first period is paid on `subscribe`, so `charges = 1` and `next_charge = subscribe_time + period` at enrolment.
+- With a trial (`trial_period > 0`): nothing is paid on `subscribe`, so `charges = 0` and `next_charge = subscribe_time + trial_period`. The first payment is due at exactly that timestamp (`charge` one second earlier returns `NotDue`), and after it the subscription follows the normal `period` schedule.
+- Cancelling during the trial means nothing is ever charged.
+- The merchant sets the trial with `set_trial_period(plan_id, trial_period)` (`0` removes it). It applies to new subscriptions only; existing subscriptions keep the schedule they were created with.
 - On a successful charge: `next_charge += period`. If that is still in the past, the schedule resets to `now + period`. Missed periods are never back-billed.
 - `charge` before `next_charge` returns `NotDue`.
 
@@ -97,6 +100,6 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 ## Design decisions
 
 - **One contract, shared by all merchants**, rather than a factory of per-merchant contracts: simpler, cheaper, easier to audit. A factory model can be explored later.
-- **First payment on subscribe** so merchants get paid immediately and the subscriber's balance is verified up front.
+- **First payment on subscribe** so merchants get paid immediately and the subscriber's balance is verified up front. Plans with a free trial are the exception: the balance is first checked when the trial ends, so subscribers must keep the allowance and funds in place until then.
 - **Skip missed periods** to avoid surprise multi-month charges after downtime.
 - **Pull model via allowance** instead of escrow: no locked funds, no custody risk.

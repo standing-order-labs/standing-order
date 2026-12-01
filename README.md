@@ -24,7 +24,7 @@ Standing Order is an open-source Soroban contract that fills that gap: merchants
 - **One shared contract for all merchants**, not a factory of per-merchant contracts: cheaper and easier to audit.
 - **Pull model via token allowance**, not escrow: no locked funds and no custody risk.
 - **Permissionless `charge`**: anyone (a keeper bot, the merchant, the subscriber) can trigger a due payment. Destination, amount and timing are fixed by the plan, so the caller cannot change them.
-- **First period paid on `subscribe`**, so merchants are paid immediately and the subscriber's balance is verified up front.
+- **First period paid on `subscribe`**, so merchants are paid immediately and the subscriber's balance is verified up front. A merchant can opt a plan into a free trial instead, which defers the first payment to the end of the trial.
 - **Missed periods are skipped, never back-billed**, to avoid surprise multi-month charges after keeper downtime.
 - **No admin keys and no upgrade path in v0.1**, by design.
 
@@ -54,6 +54,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | Function          | Caller     | Description                                                       |
 | ----------------- | ---------- | ----------------------------------------------------------------- |
 | `create_plan`     | merchant   | Publish a plan (token, amount, period). Returns `plan_id`.        |
+| `set_trial_period` | merchant  | Give new subscribers a free trial (seconds); `0` removes it.      |
 | `deactivate_plan` | merchant   | Stop new subscriptions and further charges on a plan.             |
 | `subscribe`       | subscriber | Enrol in a plan; first period is paid immediately.                |
 | `cancel`          | subscriber | Cancel a subscription.                                            |
