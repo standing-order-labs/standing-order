@@ -1,0 +1,12 @@
+# Used by BuildKit for `docker build -f apps/keeper/Dockerfile .`
+# Keep the build context small and never send secrets to the daemon.
+**/.env
+**/.env.*
+**/*.secret
+**/*.key
+**/node_modules
+**/dist
+target
+.git
+.stellar
+.soroban
