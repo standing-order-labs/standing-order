@@ -171,6 +171,35 @@ fn subscribe_unknown_plan_fails() {
     );
 }
 
+#[test]
+fn subscribe_fails_when_subscriber_balance_is_insufficient() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let subscriber = Address::generate(c.env);
+    let initial_balance = PRICE - 1;
+    c.token_admin.mint(&subscriber, &initial_balance);
+    c.token
+        .approve(&subscriber, &c.contract_id, &PRICE, &APPROVE_UNTIL);
+
+    assert_eq!(c.client.plan_count(), 1);
+
+    let res = c.client.try_subscribe(&subscriber, &plan_id);
+    assert!(res.is_err());
+
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(
+        c.client.try_get_subscription(&1),
+        Err(Ok(Error::SubscriptionNotFound))
+    );
+
+    assert_eq!(c.client.plan_count(), 1);
+    assert_eq!(c.token.balance(&subscriber), initial_balance);
+    assert_eq!(c.token.balance(&c.merchant), 0);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
+}
+
 // ---------------------------------------------------------------- charging
 
 #[test]
@@ -276,6 +305,118 @@ fn charge_blocked_after_plan_deactivated() {
 
     assert!(!c.client.is_due(&sub_id));
     assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PlanInactive)));
+}
+
+#[test]
+fn two_merchants_and_many_subscribers_do_not_interfere() {
+    let env = Env::default();
+    let c = setup(&env);
+
+    // Plan A: merchant A (c.merchant), amount = PRICE, period = PERIOD
+    let plan_a = new_plan(&c);
+
+    // Plan B: merchant B, distinct schedule and amount
+    let merchant_b = Address::generate(c.env);
+    let price_b = PRICE * 2;
+    let period_b = 2 * PERIOD;
+    let plan_b = c
+        .client
+        .create_plan(&merchant_b, &c.token.address, &price_b, &period_b);
+
+    assert_eq!(c.client.plan_count(), 2);
+
+    // Subscriber 1 (c.subscriber from setup) joins Plan A
+    let sub_1 = c.subscriber.clone();
+    let sub_1_id = c.client.subscribe(&sub_1, &plan_a);
+
+    // Subscriber 2 joins Plan A
+    let sub_2 = Address::generate(c.env);
+    c.token_admin.mint(&sub_2, &(PRICE * 10));
+    c.token
+        .approve(&sub_2, &c.contract_id, &(PRICE * 10), &APPROVE_UNTIL);
+    let sub_2_id = c.client.subscribe(&sub_2, &plan_a);
+
+    // Subscriber 3 joins Plan B
+    let sub_3 = Address::generate(c.env);
+    c.token_admin.mint(&sub_3, &(price_b * 10));
+    c.token
+        .approve(&sub_3, &c.contract_id, &(price_b * 10), &APPROVE_UNTIL);
+    let sub_3_id = c.client.subscribe(&sub_3, &plan_b);
+
+    assert_eq!(c.client.subscription_count(), 3);
+
+    // Initial state after subscribe (first period transferred immediately)
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.token.balance(&merchant_b), price_b);
+    assert_eq!(c.token.balance(&sub_1), PRICE * 9);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 9);
+    assert_eq!(c.token.balance(&sub_3), price_b * 9);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
+
+    // Advance to T = START + PERIOD
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub_1_id));
+    assert!(c.client.is_due(&sub_2_id));
+    assert!(!c.client.is_due(&sub_3_id));
+    assert_eq!(c.client.try_charge(&sub_3_id), Err(Ok(Error::NotDue)));
+
+    // Charge sub_1 and verify sub_2 / sub_3 remain unaffected
+    c.client.charge(&sub_1_id);
+    let s1 = c.client.get_subscription(&sub_1_id);
+    assert_eq!(s1.charges, 2);
+    assert_eq!(s1.next_charge, START + 2 * PERIOD);
+
+    let s2 = c.client.get_subscription(&sub_2_id);
+    assert_eq!(s2.charges, 1);
+    assert_eq!(s2.next_charge, START + PERIOD);
+
+    let s3 = c.client.get_subscription(&sub_3_id);
+    assert_eq!(s3.charges, 1);
+    assert_eq!(s3.next_charge, START + period_b);
+
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 3);
+    assert_eq!(c.token.balance(&sub_1), PRICE * 8);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 9);
+    assert_eq!(c.token.balance(&sub_3), price_b * 9);
+
+    // Charge sub_2 within the same period
+    c.client.charge(&sub_2_id);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 4);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 8);
+
+    // Advance to T = START + 2 * PERIOD
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub_1_id));
+    assert!(c.client.is_due(&sub_2_id));
+    assert!(c.client.is_due(&sub_3_id));
+
+    // Charge sub_1 and sub_3, but leave sub_2 uncharged to prove independent schedules
+    c.client.charge(&sub_1_id);
+    c.client.charge(&sub_3_id);
+
+    // Assert independent next_charge and charges counts
+    let s1_final = c.client.get_subscription(&sub_1_id);
+    assert_eq!(s1_final.charges, 3);
+    assert_eq!(s1_final.next_charge, START + 3 * PERIOD);
+    assert!(!c.client.is_due(&sub_1_id));
+
+    let s2_final = c.client.get_subscription(&sub_2_id);
+    assert_eq!(s2_final.charges, 2);
+    assert_eq!(s2_final.next_charge, START + 2 * PERIOD);
+    assert!(c.client.is_due(&sub_2_id));
+
+    let s3_final = c.client.get_subscription(&sub_3_id);
+    assert_eq!(s3_final.charges, 2);
+    assert_eq!(s3_final.next_charge, START + 2 * period_b);
+    assert!(!c.client.is_due(&sub_3_id));
+
+    // Assert final merchant and subscriber balances
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 5);
+    assert_eq!(c.token.balance(&merchant_b), price_b * 2);
+    assert_eq!(c.token.balance(&sub_1), PRICE * 7);
+    assert_eq!(c.token.balance(&sub_2), PRICE * 8);
+    assert_eq!(c.token.balance(&sub_3), price_b * 8);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
 }
 
 // -------------------------------------------------------------- cancelling
@@ -393,6 +534,79 @@ fn bump_subscription_unknown_subscription_fails() {
 #[test]
 fn bump_subscription_missing_plan_fails() {
     use crate::types::DataKey;
+// ------------------------------------------------ subscriber subscription index
+
+#[test]
+fn list_subscriptions_empty_for_unknown_subscriber() {
+    let env = Env::default();
+    let c = setup(&env);
+    let stranger = Address::generate(c.env);
+
+    assert!(c.client.list_subscriptions(&stranger, &0, &10).is_empty());
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &0, &0)
+        .is_empty());
+}
+
+#[test]
+fn list_subscriptions_paginates_partial_and_out_of_range_pages() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan1 = new_plan(&c);
+    let plan2 = new_plan(&c);
+
+    let other = Address::generate(c.env);
+    c.token_admin.mint(&other, &(PRICE * 2));
+
+    let s1 = c.client.subscribe(&c.subscriber, &plan1);
+    let s2 = c.client.subscribe(&c.subscriber, &plan2);
+    let _other_sub = c.client.subscribe(&other, &plan1);
+    let s4 = c.client.subscribe(&c.subscriber, &plan1);
+    let s5 = c.client.subscribe(&c.subscriber, &plan2);
+
+    // Cancelled subscriptions remain in the index in creation order.
+    c.client.cancel(&s2);
+
+    let page1 = c.client.list_subscriptions(&c.subscriber, &0, &2);
+    assert_eq!(page1.len(), 2);
+    assert_eq!(page1.get(0), Some(s1));
+    assert_eq!(page1.get(1), Some(s2));
+
+    // Partial page at the end (`c.subscriber` has 4 subscriptions: s1, s2, s4, s5).
+    let page2 = c.client.list_subscriptions(&c.subscriber, &2, &5);
+    assert_eq!(page2.len(), 2);
+    assert_eq!(page2.get(0), Some(s4));
+    assert_eq!(page2.get(1), Some(s5));
+
+    // Zero limit and out-of-range offsets return empty pages.
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &0, &0)
+        .is_empty());
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &4, &2)
+        .is_empty());
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &100, &10)
+        .is_empty());
+
+    // Overflow-safe `start + limit`.
+    let page_max = c.client.list_subscriptions(&c.subscriber, &3, &u32::MAX);
+    assert_eq!(page_max.len(), 1);
+    assert_eq!(page_max.get(0), Some(s5));
+
+    // Other subscriber stays isolated.
+    let other_page = c.client.list_subscriptions(&other, &0, &10);
+    assert_eq!(other_page.len(), 1);
+}
+
+#[test]
+fn subscriptions_of_index_survives_ttl_extension() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
 
     let env = Env::default();
     let c = setup(&env);
@@ -407,4 +621,57 @@ fn bump_subscription_missing_plan_fails() {
         c.client.try_bump_subscription(&sub_id),
         Err(Ok(Error::PlanNotFound))
     );
+
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+    let s1 = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+
+    // Initial write sets TTL to 30 days.
+    let initial_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(initial_ttl, ttl_extend_to);
+
+    // Advance 16 days so remaining TTL (14 days) drops below the 15-day threshold.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    let before_read_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(before_read_ttl, 14 * day_in_ledgers);
+
+    // Reading via `list_subscriptions` extends the index TTL back to 30 days.
+    let listed = c.client.list_subscriptions(&c.subscriber, &0, &10);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0), Some(s1));
+
+    let after_read_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(after_read_ttl, ttl_extend_to);
+
+    // Advance another 16 days and write a second subscription: index survives and extends again.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    let s2 = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let after_write_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(after_write_ttl, ttl_extend_to);
+
+    let all = c.client.list_subscriptions(&c.subscriber, &0, &10);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all.get(0), Some(s1));
+    assert_eq!(all.get(1), Some(s2));
 }

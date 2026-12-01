@@ -1,4 +1,4 @@
-use soroban_sdk::Env;
+use soroban_sdk::{Address, Env, Vec};
 
 use crate::{
     types::{DataKey, Plan, Subscription},
@@ -84,4 +84,29 @@ pub fn bump_subscription(env: &Env, sub_id: u64) -> Result<(), Error> {
     let _plan = get_plan(env, sub.plan_id).ok_or(Error::PlanNotFound)?;
     extend_instance(env);
     Ok(())
+pub fn get_subscriptions_of(env: &Env, subscriber: &Address) -> Vec<u64> {
+    let key = DataKey::SubscriptionsOf(subscriber.clone());
+    match env.storage().persistent().get::<_, Vec<u64>>(&key) {
+        Some(ids) => {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            ids
+        }
+        None => Vec::new(env),
+    }
+}
+
+pub fn add_subscription_of(env: &Env, subscriber: &Address, sub_id: u64) {
+    let key = DataKey::SubscriptionsOf(subscriber.clone());
+    let mut ids: Vec<u64> = env
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| Vec::new(env));
+    ids.push_back(sub_id);
+    env.storage().persistent().set(&key, &ids);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
