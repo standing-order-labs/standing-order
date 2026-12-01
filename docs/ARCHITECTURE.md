@@ -66,6 +66,7 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 
 Keepers and users can also call the permissionless `bump_subscription(sub_id)` entrypoint to extend the TTL of both `Sub(sub_id)` and its linked `Plan(plan_id)` (plus instance storage) without modifying any stored values.
+
 `SubscriptionsOf(subscriber)` grows linearly with the number of subscriptions created by that subscriber (both active and cancelled entries remain in creation order). `list_subscriptions(subscriber, start, limit)` reads this key, extends its TTL when present, and returns a 0-based page of up to `limit` subscription ids (or an empty list if `limit == 0` or `start` is out of range).
 
 ## Authorization model

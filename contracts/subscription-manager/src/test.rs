@@ -534,6 +534,22 @@ fn bump_subscription_unknown_subscription_fails() {
 #[test]
 fn bump_subscription_missing_plan_fails() {
     use crate::types::DataKey;
+
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    env.as_contract(&c.contract_id, || {
+        env.storage().persistent().remove(&DataKey::Plan(plan_id));
+    });
+
+    assert_eq!(
+        c.client.try_bump_subscription(&sub_id),
+        Err(Ok(Error::PlanNotFound))
+    );
+}
+
 // ------------------------------------------------ subscriber subscription index
 
 #[test]
@@ -611,16 +627,6 @@ fn subscriptions_of_index_survives_ttl_extension() {
     let env = Env::default();
     let c = setup(&env);
     let plan_id = new_plan(&c);
-    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
-
-    env.as_contract(&c.contract_id, || {
-        env.storage().persistent().remove(&DataKey::Plan(plan_id));
-    });
-
-    assert_eq!(
-        c.client.try_bump_subscription(&sub_id),
-        Err(Ok(Error::PlanNotFound))
-    );
 
     env.ledger().with_mut(|l| l.sequence_number = 1_000);
     let s1 = c.client.subscribe(&c.subscriber, &plan_id);

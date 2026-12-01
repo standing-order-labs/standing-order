@@ -84,6 +84,8 @@ pub fn bump_subscription(env: &Env, sub_id: u64) -> Result<(), Error> {
     let _plan = get_plan(env, sub.plan_id).ok_or(Error::PlanNotFound)?;
     extend_instance(env);
     Ok(())
+}
+
 pub fn get_subscriptions_of(env: &Env, subscriber: &Address) -> Vec<u64> {
     let key = DataKey::SubscriptionsOf(subscriber.clone());
     match env.storage().persistent().get::<_, Vec<u64>>(&key) {
