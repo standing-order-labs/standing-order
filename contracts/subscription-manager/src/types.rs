@@ -45,4 +45,5 @@ pub enum DataKey {
     Admin,
     PendingAdmin,
     Paused,
+    SubscriptionsOf(Address),
 }

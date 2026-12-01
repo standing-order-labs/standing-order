@@ -23,7 +23,7 @@ mod test;
 pub use errors::Error;
 pub use types::{Plan, Subscription, SubscriptionStatus};
 
-use soroban_sdk::{contract, contractimpl, token, Address, Env};
+use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 
 /// Shortest allowed billing period (one hour). Guards against accidental
 /// "charge every second" plans.
@@ -182,6 +182,7 @@ impl SubscriptionManager {
             status: SubscriptionStatus::Active,
         };
         storage::set_sub(&env, sub_id, &sub);
+        storage::add_subscription_of(&env, &sub.subscriber, sub_id);
 
         events::Subscribed {
             sub_id,
@@ -276,6 +277,27 @@ impl SubscriptionManager {
 
     pub fn subscription_count(env: Env) -> u64 {
         storage::sub_count(&env)
+    }
+
+    /// Paginated list of subscription ids created by `subscriber` in creation order.
+    ///
+    /// Uses a 0-based `start` offset and returns at most `limit` ids (including both
+    /// active and cancelled subscriptions). Returns an empty vector when the
+    /// subscriber has no subscriptions, `limit == 0`, or `start` is out of range.
+    pub fn list_subscriptions(env: Env, subscriber: Address, start: u32, limit: u32) -> Vec<u64> {
+        let ids = storage::get_subscriptions_of(&env, &subscriber);
+        let len = ids.len();
+        let mut page = Vec::new(&env);
+        if start >= len || limit == 0 {
+            return page;
+        }
+        let end = start.saturating_add(limit).min(len);
+        for i in start..end {
+            if let Some(id) = ids.get(i) {
+                page.push_back(id);
+            }
+        }
+        page
     }
 
     /// `true` if `charge(sub_id)` would pass its time and status checks right
