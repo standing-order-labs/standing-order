@@ -469,3 +469,135 @@ fn cancel_requires_subscriber_authorization() {
     assert_eq!(auths.len(), 1);
     assert_eq!(auths[0].0, c.subscriber);
 }
+
+// ------------------------------------------------ subscriber subscription index
+
+#[test]
+fn list_subscriptions_empty_for_unknown_subscriber() {
+    let env = Env::default();
+    let c = setup(&env);
+    let stranger = Address::generate(c.env);
+
+    assert!(c.client.list_subscriptions(&stranger, &0, &10).is_empty());
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &0, &0)
+        .is_empty());
+}
+
+#[test]
+fn list_subscriptions_paginates_partial_and_out_of_range_pages() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan1 = new_plan(&c);
+    let plan2 = new_plan(&c);
+
+    let other = Address::generate(c.env);
+    c.token_admin.mint(&other, &(PRICE * 2));
+
+    let s1 = c.client.subscribe(&c.subscriber, &plan1);
+    let s2 = c.client.subscribe(&c.subscriber, &plan2);
+    let _other_sub = c.client.subscribe(&other, &plan1);
+    let s4 = c.client.subscribe(&c.subscriber, &plan1);
+    let s5 = c.client.subscribe(&c.subscriber, &plan2);
+
+    // Cancelled subscriptions remain in the index in creation order.
+    c.client.cancel(&s2);
+
+    let page1 = c.client.list_subscriptions(&c.subscriber, &0, &2);
+    assert_eq!(page1.len(), 2);
+    assert_eq!(page1.get(0), Some(s1));
+    assert_eq!(page1.get(1), Some(s2));
+
+    // Partial page at the end (`c.subscriber` has 4 subscriptions: s1, s2, s4, s5).
+    let page2 = c.client.list_subscriptions(&c.subscriber, &2, &5);
+    assert_eq!(page2.len(), 2);
+    assert_eq!(page2.get(0), Some(s4));
+    assert_eq!(page2.get(1), Some(s5));
+
+    // Zero limit and out-of-range offsets return empty pages.
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &0, &0)
+        .is_empty());
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &4, &2)
+        .is_empty());
+    assert!(c
+        .client
+        .list_subscriptions(&c.subscriber, &100, &10)
+        .is_empty());
+
+    // Overflow-safe `start + limit`.
+    let page_max = c.client.list_subscriptions(&c.subscriber, &3, &u32::MAX);
+    assert_eq!(page_max.len(), 1);
+    assert_eq!(page_max.get(0), Some(s5));
+
+    // Other subscriber stays isolated.
+    let other_page = c.client.list_subscriptions(&other, &0, &10);
+    assert_eq!(other_page.len(), 1);
+}
+
+#[test]
+fn subscriptions_of_index_survives_ttl_extension() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+    let s1 = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+
+    // Initial write sets TTL to 30 days.
+    let initial_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(initial_ttl, ttl_extend_to);
+
+    // Advance 16 days so remaining TTL (14 days) drops below the 15-day threshold.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    let before_read_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(before_read_ttl, 14 * day_in_ledgers);
+
+    // Reading via `list_subscriptions` extends the index TTL back to 30 days.
+    let listed = c.client.list_subscriptions(&c.subscriber, &0, &10);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0), Some(s1));
+
+    let after_read_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(after_read_ttl, ttl_extend_to);
+
+    // Advance another 16 days and write a second subscription: index survives and extends again.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    let s2 = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let after_write_ttl = env.as_contract(&c.contract_id, || {
+        env.storage()
+            .persistent()
+            .get_ttl(&DataKey::SubscriptionsOf(c.subscriber.clone()))
+    });
+    assert_eq!(after_write_ttl, ttl_extend_to);
+
+    let all = c.client.list_subscriptions(&c.subscriber, &0, &10);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all.get(0), Some(s1));
+    assert_eq!(all.get(1), Some(s2));
+}
