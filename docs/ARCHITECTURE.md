@@ -55,26 +55,54 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 
 ## Storage layout
 
-| Key                | Storage    | Value          | Notes                         |
-| ------------------ | ---------- | -------------- | ----------------------------- |
-| `PlanCount`        | instance   | `u64`          | Last issued plan id           |
-| `SubCount`         | instance   | `u64`          | Last issued subscription id   |
-| `Plan(plan_id)`    | persistent | `Plan`         | TTL extended on read/write    |
-| `Sub(sub_id)`      | persistent | `Subscription` | TTL extended on read/write    |
+| Key                | Storage    | Value          | Notes                                              |
+| ------------------ | ---------- | -------------- | -------------------------------------------------- |
+| `PlanCount`        | instance   | `u64`          | Last issued plan id                                |
+| `SubCount`         | instance   | `u64`          | Last issued subscription id                        |
+| `Admin`            | instance   | `Address`      | Optional admin set by `init_admin`                 |
+| `PendingAdmin`     | instance   | `Address`      | Nominated admin awaiting `accept_admin`            |
+| `Paused`           | instance   | `bool`         | Emergency pause flag (`false` when unset)          |
+| `Plan(plan_id)`    | persistent | `Plan`         | TTL extended on read/write                         |
+| `Sub(sub_id)`      | persistent | `Subscription` | TTL extended on read/write                         |
 
 TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 
 ## Authorization model
 
-| Function          | Auth                     |
-| ----------------- | ------------------------ |
-| `create_plan`     | merchant                 |
-| `deactivate_plan` | plan's merchant          |
-| `subscribe`       | subscriber               |
-| `cancel`          | subscription's subscriber |
-| `charge`          | none (permissionless)    |
+| Function          | Auth                      | Notes                                                          |
+| ----------------- | ------------------------- | -------------------------------------------------------------- |
+| `init_admin`      | initial admin             | One-time setup; fails with `AdminAlreadyInitialized` thereafter |
+| `nominate_admin`  | current admin             | Starts two-step admin transfer (`PendingAdmin`)                |
+| `accept_admin`    | pending admin             | Completes two-step transfer and clears `PendingAdmin`          |
+| `pause`           | current admin             | Blocks `create_plan`, `subscribe`, and `charge`                |
+| `unpause`         | current admin             | Re-enables `create_plan`, `subscribe`, and `charge`            |
+| `create_plan`     | merchant                  | Reverts with `ContractPaused` while paused                     |
+| `deactivate_plan` | plan's merchant           | Remains allowed while paused                                   |
+| `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
+| `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
+| `charge`          | none (permissionless)     | Reverts with `ContractPaused` while paused                     |
 
-`charge` is safe to leave open because the destination, amount and timing are fixed by the plan and the schedule, not by the caller.
+`charge` is safe to leave open because the destination, amount and timing are fixed by the plan and the schedule, not by the caller. Admin control is intentionally narrow: an admin can only transfer the role in two steps (`nominate_admin` then `accept_admin`) or toggle the pause switch, and cannot custody funds, alter plans, or block `cancel`.
+
+## Error codes
+
+| Code | Name                      | Meaning                                                        |
+| ---- | ------------------------- | -------------------------------------------------------------- |
+| 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
+| 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS`                  |
+| 3    | `PlanNotFound`            | No plan exists for the given id                                |
+| 4    | `PlanInactive`            | Plan was deactivated by its merchant                           |
+| 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |
+| 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
+| 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
+| 8    | `PaymentFailed`           | Token `transfer_from` failed (balance or allowance)            |
+| 9    | `PlanAlreadyInactive`     | Plan is already deactivated                                    |
+| 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
+| 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
+| 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
+| 13   | `ContractPaused`          | `create_plan`, `subscribe`, or `charge` called while paused    |
+| 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
+| 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
 
 ## Security considerations
 
@@ -86,7 +114,7 @@ TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 | Keeper griefing | Failed charges revert cleanly. No funds or state at risk. |
 | Time manipulation | Uses ledger timestamp, which validators cannot skew meaningfully relative to a 1-hour minimum period. |
 | Storage expiry | Entries extend TTL on use. A subscription not touched for >30 days may archive and must be restored. Tracked in the backlog. |
-| Upgrades / admin | None in v0.1 by design. |
+| Upgrades / admin | No upgrade path. Optional admin role (`init_admin`) supports two-step transfer and emergency `pause`/`unpause` without blocking `cancel`. |
 
 ## Design decisions
 

@@ -23,4 +23,16 @@ pub enum Error {
     PaymentFailed = 8,
     /// The plan is already deactivated.
     PlanAlreadyInactive = 9,
+    /// Contract admin has already been initialized.
+    AdminAlreadyInitialized = 10,
+    /// Contract admin has not been initialized.
+    AdminNotInitialized = 11,
+    /// No pending admin nomination exists.
+    NoPendingAdmin = 12,
+    /// The contract is currently paused.
+    ContractPaused = 13,
+    /// The contract is already paused.
+    AlreadyPaused = 14,
+    /// The contract is not paused.
+    NotPaused = 15,
 }

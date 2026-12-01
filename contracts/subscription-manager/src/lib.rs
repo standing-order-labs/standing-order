@@ -34,6 +34,64 @@ pub struct SubscriptionManager;
 
 #[contractimpl]
 impl SubscriptionManager {
+    // ------------------------------------------------------------------- admin
+
+    /// Set the initial contract admin. Can only be called once.
+    pub fn init_admin(env: Env, admin: Address) -> Result<(), Error> {
+        if storage::get_admin(&env).is_some() {
+            return Err(Error::AdminAlreadyInitialized);
+        }
+        admin.require_auth();
+        storage::extend_instance(&env);
+        storage::set_admin(&env, &admin);
+        Ok(())
+    }
+
+    /// Start a two-step admin transfer by nominating `new_admin`.
+    /// Requires the current admin's authorization.
+    pub fn nominate_admin(env: Env, new_admin: Address) -> Result<(), Error> {
+        let admin = storage::get_admin(&env).ok_or(Error::AdminNotInitialized)?;
+        admin.require_auth();
+        storage::extend_instance(&env);
+        storage::set_pending_admin(&env, &new_admin);
+        Ok(())
+    }
+
+    /// Complete a two-step admin transfer. Requires the nominated admin's authorization.
+    pub fn accept_admin(env: Env) -> Result<(), Error> {
+        let pending = storage::get_pending_admin(&env).ok_or(Error::NoPendingAdmin)?;
+        pending.require_auth();
+        storage::extend_instance(&env);
+        storage::set_admin(&env, &pending);
+        storage::clear_pending_admin(&env);
+        Ok(())
+    }
+
+    /// Pause `create_plan`, `subscribe`, and `charge`. Subscribers can still `cancel`.
+    /// Requires the admin's authorization.
+    pub fn pause(env: Env) -> Result<(), Error> {
+        let admin = storage::get_admin(&env).ok_or(Error::AdminNotInitialized)?;
+        admin.require_auth();
+        if storage::is_paused(&env) {
+            return Err(Error::AlreadyPaused);
+        }
+        storage::extend_instance(&env);
+        storage::set_paused(&env, true);
+        Ok(())
+    }
+
+    /// Resume `create_plan`, `subscribe`, and `charge`. Requires the admin's authorization.
+    pub fn unpause(env: Env) -> Result<(), Error> {
+        let admin = storage::get_admin(&env).ok_or(Error::AdminNotInitialized)?;
+        admin.require_auth();
+        if !storage::is_paused(&env) {
+            return Err(Error::NotPaused);
+        }
+        storage::extend_instance(&env);
+        storage::set_paused(&env, false);
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- merchants
 
     /// Create a plan. Requires the merchant's authorization. Returns the plan id.
@@ -44,6 +102,9 @@ impl SubscriptionManager {
         amount: i128,
         period: u64,
     ) -> Result<u64, Error> {
+        if storage::is_paused(&env) {
+            return Err(Error::ContractPaused);
+        }
         merchant.require_auth();
         if amount <= 0 {
             return Err(Error::InvalidAmount);
@@ -96,6 +157,9 @@ impl SubscriptionManager {
     /// the merchant. To allow later charges the subscriber must also call the
     /// token's `approve(subscriber, <this contract>, amount, live_until_ledger)`.
     pub fn subscribe(env: Env, subscriber: Address, plan_id: u64) -> Result<u64, Error> {
+        if storage::is_paused(&env) {
+            return Err(Error::ContractPaused);
+        }
         subscriber.require_auth();
         let plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
         if !plan.active {
@@ -149,6 +213,9 @@ impl SubscriptionManager {
     /// Pull the next payment for a subscription. Permissionless: anyone may call
     /// it once the subscription is due. Missed periods are skipped, not back-billed.
     pub fn charge(env: Env, sub_id: u64) -> Result<(), Error> {
+        if storage::is_paused(&env) {
+            return Err(Error::ContractPaused);
+        }
         let mut sub = storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)?;
         if sub.status != SubscriptionStatus::Active {
             return Err(Error::SubscriptionNotActive);
@@ -214,6 +281,9 @@ impl SubscriptionManager {
     /// `true` if `charge(sub_id)` would pass its time and status checks right
     /// now. It does not check the subscriber's balance or allowance.
     pub fn is_due(env: Env, sub_id: u64) -> bool {
+        if storage::is_paused(&env) {
+            return false;
+        }
         let Some(sub) = storage::get_sub(&env, sub_id) else {
             return false;
         };
@@ -224,6 +294,18 @@ impl SubscriptionManager {
             Some(plan) => plan.active && env.ledger().timestamp() >= sub.next_charge,
             None => false,
         }
+    }
+
+    pub fn get_admin(env: Env) -> Option<Address> {
+        storage::get_admin(&env)
+    }
+
+    pub fn get_pending_admin(env: Env) -> Option<Address> {
+        storage::get_pending_admin(&env)
+    }
+
+    pub fn is_paused(env: Env) -> bool {
+        storage::is_paused(&env)
     }
 
     /// Contract version, bumped on every release.

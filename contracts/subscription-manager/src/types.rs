@@ -42,4 +42,7 @@ pub enum DataKey {
     SubCount,
     Plan(u64),
     Sub(u64),
+    Admin,
+    PendingAdmin,
+    Paused,
 }
