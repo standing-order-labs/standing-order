@@ -636,6 +636,9 @@ fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
     assert_eq!(
         c.client.get_subscription(&sub3).status,
         SubscriptionStatus::Active
+    );
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]

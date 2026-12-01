@@ -108,6 +108,8 @@ pub fn is_paused(env: &Env) -> bool {
 
 pub fn set_paused(env: &Env, paused: bool) {
     env.storage().instance().set(&DataKey::Paused, &paused);
+}
+
 pub fn bump_subscription(env: &Env, sub_id: u64) -> Result<(), Error> {
     let sub = get_sub(env, sub_id).ok_or(Error::SubscriptionNotFound)?;
     let _plan = get_plan(env, sub.plan_id).ok_or(Error::PlanNotFound)?;

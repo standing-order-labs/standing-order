@@ -85,8 +85,9 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `deactivate_plan` | plan's merchant           | Remains allowed while paused                                   |
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
-| `charge`          | none (permissionless)     | Reverts with `ContractPaused` while paused                     |
-| `bump_subscription` | none (permissionless) | Extends TTL on subscription and plan without modifying state; remains allowed while paused |
+| `charge`            | none (permissionless)     | Reverts with `ContractPaused` while paused                                                       |
+| `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
+
 `charge` is safe to leave open because the destination, amount and timing are fixed by the plan and the schedule, not by the caller. Admin control is intentionally narrow: an admin can only transfer the role in two steps (`nominate_admin` then `accept_admin`) or toggle the pause switch, and cannot custody funds, alter plans, or block `cancel`.
 
 ## Error codes
