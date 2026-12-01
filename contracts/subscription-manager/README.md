@@ -9,6 +9,7 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | `create_plan`     | `merchant` argument     |
 | `deactivate_plan` | the plan's merchant     |
 | `subscribe`       | `subscriber` argument   |
+| `set_max_subscribers` | the plan's merchant |
 | `cancel`          | the subscription's subscriber |
 | `charge`          | nobody (permissionless) |
 
@@ -25,6 +26,7 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | 7    | `NotDue`                | Next charge time not reached                    |
 | 8    | `PaymentFailed`         | Token transfer failed (balance/allowance)       |
 | 9    | `PlanAlreadyInactive`   | Plan already deactivated                        |
+| 16   | `PlanFull`              | Plan reached its `max_subscribers` cap          |
 
 ## Events
 

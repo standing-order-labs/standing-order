@@ -14,6 +14,9 @@ pub struct Plan {
     pub period: u64,
     /// `false` once the merchant deactivates the plan.
     pub active: bool,
+    /// Maximum number of active subscriptions the plan accepts. `None` (the
+    /// default) means no cap.
+    pub max_subscribers: Option<u32>,
 }
 
 #[contracttype]
@@ -40,6 +43,7 @@ pub struct Subscription {
 pub enum DataKey {
     PlanCount,
     SubCount,
+    ActiveSubs(u64),
     Plan(u64),
     Sub(u64),
     SubscriptionsOf(Address),

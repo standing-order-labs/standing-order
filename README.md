@@ -57,6 +57,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `deactivate_plan` | merchant   | Stop new subscriptions and further charges on a plan.             |
 | `subscribe`       | subscriber | Enrol in a plan; first period is paid immediately.                |
 | `cancel`          | subscriber | Cancel a subscription.                                            |
+| `set_max_subscribers` | merchant | Cap active subscriptions on a plan (`None` = no cap, the default). |
 | `charge`          | anyone     | Pull the next payment once due. Missed periods are skipped.       |
 | `get_plan` / `get_subscription` / `is_due` / `plan_count` / `subscription_count` / `version` | anyone | Read-only views. |
 

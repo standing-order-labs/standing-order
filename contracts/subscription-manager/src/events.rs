@@ -39,3 +39,10 @@ pub struct Cancelled {
     #[topic]
     pub sub_id: u64,
 }
+
+#[contractevent]
+pub struct MaxSubscribersSet {
+    #[topic]
+    pub plan_id: u64,
+    pub max_subscribers: Option<u32>,
+}

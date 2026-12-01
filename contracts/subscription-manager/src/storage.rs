@@ -86,6 +86,26 @@ pub fn bump_subscription(env: &Env, sub_id: u64) -> Result<(), Error> {
     Ok(())
 }
 
+/// Number of `Active` subscriptions on a plan (0 when none were ever created).
+pub fn active_subs(env: &Env, plan_id: u64) -> u32 {
+    let key = DataKey::ActiveSubs(plan_id);
+    let n: Option<u32> = env.storage().persistent().get(&key);
+    if n.is_some() {
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    n.unwrap_or(0)
+}
+
+pub fn set_active_subs(env: &Env, plan_id: u64, n: u32) {
+    let key = DataKey::ActiveSubs(plan_id);
+    env.storage().persistent().set(&key, &n);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
 pub fn get_subscriptions_of(env: &Env, subscriber: &Address) -> Vec<u64> {
     let key = DataKey::SubscriptionsOf(subscriber.clone());
     match env.storage().persistent().get::<_, Vec<u64>>(&key) {
