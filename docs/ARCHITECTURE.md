@@ -62,12 +62,15 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 | `Plan(plan_id)`              | persistent | `Plan`         | TTL extended on read/write                                          |
 | `Sub(sub_id)`                | persistent | `Subscription` | TTL extended on read/write                                          |
 | `SubscriptionsOf(subscriber)` | persistent | `Vec<u64>`    | Ordered list of `sub_id`s for `subscriber`; TTL extended on read/write |
+| `PlansOf(merchant)`          | persistent | `Vec<u64>`     | Ordered list of `plan_id`s created by `merchant`; TTL extended on read/write |
 
 TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 
 Keepers and users can also call the permissionless `bump_subscription(sub_id)` entrypoint to extend the TTL of both `Sub(sub_id)` and its linked `Plan(plan_id)` (plus instance storage) without modifying any stored values.
 
 `SubscriptionsOf(subscriber)` grows linearly with the number of subscriptions created by that subscriber (both active and cancelled entries remain in creation order). `list_subscriptions(subscriber, start, limit)` reads this key, extends its TTL when present, and returns a 0-based page of up to `limit` subscription ids (or an empty list if `limit == 0` or `start` is out of range).
+
+`PlansOf(merchant)` is appended to by `create_plan` and grows linearly with the number of plans that merchant has created (deactivated plans stay in the list, in creation order). `list_plans(merchant, start, limit)` reads this key, extends its TTL to 30 days when it is below the 15-day threshold, and returns a 0-based page of up to `limit` plan ids. It returns an empty list when the merchant has no plans, `limit == 0`, or `start` is out of range; `start + limit` saturates instead of overflowing. Every `create_plan` write also extends the index TTL, so an active merchant's index does not expire.
 
 ## Authorization model
 

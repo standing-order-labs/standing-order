@@ -62,6 +62,7 @@ impl SubscriptionManager {
             active: true,
         };
         storage::set_plan(&env, plan_id, &plan);
+        storage::add_plan_of(&env, &merchant, plan_id);
 
         events::PlanCreated {
             plan_id,
@@ -226,6 +227,27 @@ impl SubscriptionManager {
     /// subscriber has no subscriptions, `limit == 0`, or `start` is out of range.
     pub fn list_subscriptions(env: Env, subscriber: Address, start: u32, limit: u32) -> Vec<u64> {
         let ids = storage::get_subscriptions_of(&env, &subscriber);
+        let len = ids.len();
+        let mut page = Vec::new(&env);
+        if start >= len || limit == 0 {
+            return page;
+        }
+        let end = start.saturating_add(limit).min(len);
+        for i in start..end {
+            if let Some(id) = ids.get(i) {
+                page.push_back(id);
+            }
+        }
+        page
+    }
+
+    /// Paginated list of plan ids created by `merchant`, in creation order.
+    ///
+    /// Uses a 0-based `start` offset and returns at most `limit` ids (both active
+    /// and deactivated plans are included). Returns an empty vector when the
+    /// merchant has no plans, `limit == 0`, or `start` is out of range.
+    pub fn list_plans(env: Env, merchant: Address, start: u32, limit: u32) -> Vec<u64> {
+        let ids = storage::get_plans_of(&env, &merchant);
         let len = ids.len();
         let mut page = Vec::new(&env);
         if start >= len || limit == 0 {

@@ -681,3 +681,105 @@ fn subscriptions_of_index_survives_ttl_extension() {
     assert_eq!(all.get(0), Some(s1));
     assert_eq!(all.get(1), Some(s2));
 }
+
+// ------------------------------------------------------- merchant plan index
+
+#[test]
+fn list_plans_empty_for_unknown_merchant_and_zero_limit() {
+    let env = Env::default();
+    let c = setup(&env);
+    let stranger = Address::generate(c.env);
+    assert!(c.client.list_plans(&stranger, &0, &10).is_empty());
+
+    new_plan(&c);
+    assert!(c.client.list_plans(&c.merchant, &0, &0).is_empty());
+}
+
+#[test]
+fn list_plans_paginates_partial_and_out_of_range_pages() {
+    let env = Env::default();
+    let c = setup(&env);
+    let other_merchant = Address::generate(c.env);
+
+    let p1 = new_plan(&c);
+    let p2 = new_plan(&c);
+    let other_plan = c
+        .client
+        .create_plan(&other_merchant, &c.token.address, &PRICE, &PERIOD);
+    let p4 = new_plan(&c);
+    let p5 = new_plan(&c);
+
+    // Deactivated plans stay in the index in creation order.
+    c.client.deactivate_plan(&p2);
+
+    let page1 = c.client.list_plans(&c.merchant, &0, &2);
+    assert_eq!(page1.len(), 2);
+    assert_eq!(page1.get(0), Some(p1));
+    assert_eq!(page1.get(1), Some(p2));
+
+    // Partial page at the end (`c.merchant` has 4 plans: p1, p2, p4, p5).
+    let page2 = c.client.list_plans(&c.merchant, &2, &5);
+    assert_eq!(page2.len(), 2);
+    assert_eq!(page2.get(0), Some(p4));
+    assert_eq!(page2.get(1), Some(p5));
+
+    // Out-of-range offsets return empty pages.
+    assert!(c.client.list_plans(&c.merchant, &4, &2).is_empty());
+    assert!(c.client.list_plans(&c.merchant, &100, &10).is_empty());
+
+    // Overflow-safe `start + limit`.
+    let page_max = c.client.list_plans(&c.merchant, &3, &u32::MAX);
+    assert_eq!(page_max.len(), 1);
+    assert_eq!(page_max.get(0), Some(p5));
+
+    // The other merchant's index is isolated.
+    let other_page = c.client.list_plans(&other_merchant, &0, &10);
+    assert_eq!(other_page.len(), 1);
+    assert_eq!(other_page.get(0), Some(other_plan));
+}
+
+#[test]
+fn plans_of_index_ttl_is_extended_on_read_and_write() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+    let p1 = new_plan(&c);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+    let index_ttl = || {
+        env.as_contract(&c.contract_id, || {
+            env.storage()
+                .persistent()
+                .get_ttl(&DataKey::PlansOf(c.merchant.clone()))
+        })
+    };
+
+    // The first write sets the TTL to 30 days.
+    assert_eq!(index_ttl(), ttl_extend_to);
+
+    // 16 days later the remaining TTL (14 days) is below the 15-day threshold.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    assert_eq!(index_ttl(), 14 * day_in_ledgers);
+
+    // Reading through `list_plans` extends it back to 30 days.
+    let listed = c.client.list_plans(&c.merchant, &0, &10);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.get(0), Some(p1));
+    assert_eq!(index_ttl(), ttl_extend_to);
+
+    // Another 16 days, then a new plan: the index survives and is extended again.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    let p2 = new_plan(&c);
+    assert_eq!(index_ttl(), ttl_extend_to);
+
+    let all = c.client.list_plans(&c.merchant, &0, &10);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all.get(0), Some(p1));
+    assert_eq!(all.get(1), Some(p2));
+}
