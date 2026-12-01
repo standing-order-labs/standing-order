@@ -105,6 +105,8 @@ pub fn is_paused(env: &Env) -> bool {
 
 pub fn set_paused(env: &Env, paused: bool) {
     env.storage().instance().set(&DataKey::Paused, &paused);
+}
+
 pub fn get_subscriptions_of(env: &Env, subscriber: &Address) -> Vec<u64> {
     let key = DataKey::SubscriptionsOf(subscriber.clone());
     match env.storage().persistent().get::<_, Vec<u64>>(&key) {

@@ -637,6 +637,8 @@ fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
         c.client.get_subscription(&sub3).status,
         SubscriptionStatus::Active
     );
+}
+
 // ------------------------------------------------ subscriber subscription index
 
 #[test]
