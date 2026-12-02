@@ -35,4 +35,7 @@ pub enum Error {
     AlreadyPaused = 14,
     /// The contract is not paused.
     NotPaused = 15,
+    /// The next charge date would be past the largest representable ledger
+    /// timestamp, so the schedule cannot advance. No funds move.
+    ScheduleOverflow = 16,
 }

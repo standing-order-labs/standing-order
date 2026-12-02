@@ -52,6 +52,8 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 - `next_charge = subscribe_time + period` at enrolment.
 - On a successful charge: `next_charge += period`. If that is still in the past, the schedule resets to `now + period`. Missed periods are never back-billed.
 - `charge` before `next_charge` returns `NotDue`.
+- The schedule only moves forward: after a successful charge `next_charge` is strictly later than both the old value and `now`, and at most one period after `now`. Property tests in `test.rs` (`schedule` module) check this across the whole `u64` range.
+- Schedule arithmetic is checked, never saturating. If the next date would be past `u64::MAX` (at `subscribe`, or at `charge` when neither `next_charge + period` nor `now + period` fits), the call returns `ScheduleOverflow` before any token transfer, so no funds move and the subscription is unchanged. Before this, `next_charge` saturated at `u64::MAX` and could be charged repeatedly at that timestamp.
 
 ## Storage layout
 

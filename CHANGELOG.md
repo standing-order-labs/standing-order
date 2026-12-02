@@ -4,6 +4,12 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Fixed
+- Schedule arithmetic in `subscribe` and `charge` is checked instead of saturating. A next charge date past `u64::MAX` now returns the new `ScheduleOverflow` error (code 16) before any funds move; before, a subscription stuck at `u64::MAX` could be charged repeatedly.
+
+### Added
+- Property tests for the schedule (`next_charge` only moves forward and never wraps), run with 10,000 cases in CI.
+
 ## [0.1.0] - 2026-10-09
 
 ### Added

@@ -850,3 +850,158 @@ fn subscriptions_of_index_survives_ttl_extension() {
     assert_eq!(all.get(0), Some(s1));
     assert_eq!(all.get(1), Some(s2));
 }
+
+// ------------------------------------------------------- schedule properties
+
+mod schedule {
+    use proptest::prelude::*;
+    use soroban_sdk::{testutils::Ledger as _, Env};
+
+    use super::{advance, new_plan, setup, PERIOD, PRICE};
+    use crate::{next_charge_after, Error, MIN_PERIOD_SECS};
+
+    /// Periods from the minimum up to about 100 years.
+    fn period() -> impl Strategy<Value = u64> {
+        MIN_PERIOD_SECS..=100 * 365 * 24 * 3_600
+    }
+
+    proptest! {
+        // Pure schedule math is cheap, so it runs the full PROPTEST_CASES
+        // (256 by default; CI raises it).
+
+        /// Whenever a charge is due, the next date is strictly later than
+        /// both the old date and now, keeps the cadence when it can, and is
+        /// never more than one period away.
+        #[test]
+        fn prop_next_charge_advances_strictly(
+            next_charge in any::<u64>(),
+            late_by in any::<u64>(),
+            period in period(),
+        ) {
+            let now = next_charge.saturating_add(late_by);
+            match next_charge_after(next_charge, now, period) {
+                Some(next) => {
+                    prop_assert!(next > next_charge);
+                    prop_assert!(next > now);
+                    prop_assert!(next - now <= period);
+                    if let Some(on_cadence) = next_charge.checked_add(period) {
+                        if on_cadence > now {
+                            prop_assert_eq!(next, on_cadence);
+                        }
+                    }
+                }
+                // Only when even `now + period` does not fit in a u64.
+                None => prop_assert!(now.checked_add(period).is_none()),
+            }
+        }
+
+        /// Near the top of the u64 range the result is either exact or None:
+        /// it never wraps around to a small value.
+        #[test]
+        fn prop_next_charge_never_wraps(
+            from_top in 0..(2 * 100 * 365 * 24 * 3_600u64),
+            late_by in 0..(2 * 100 * 365 * 24 * 3_600u64),
+            period in period(),
+        ) {
+            let next_charge = u64::MAX - from_top;
+            let now = next_charge.saturating_add(late_by);
+            if let Some(next) = next_charge_after(next_charge, now, period) {
+                prop_assert!(next > next_charge);
+                prop_assert!(u128::from(next) <= u128::from(now) + u128::from(period));
+            }
+        }
+    }
+
+    proptest! {
+        // Each case runs the contract in a fresh Env, so keep the count low.
+        // PROPTEST_CASES overrides it, which is why CI only raises it for the
+        // `prop_next` tests.
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        /// Charging a subscription at random times only ever moves
+        /// `next_charge` forward, once per successful charge.
+        #[test]
+        fn prop_contract_schedule_is_monotonic(
+            period in MIN_PERIOD_SECS..=PERIOD,
+            delays in prop::collection::vec(0..(3 * PERIOD), 1..8),
+        ) {
+            let env = Env::default();
+            let c = setup(&env);
+            let plan_id = c.client.create_plan(&c.merchant, &c.token.address, &PRICE, &period);
+            let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+            let mut last = c.client.get_subscription(&sub_id);
+            for delay in delays {
+                advance(&env, delay);
+                let now = env.ledger().timestamp();
+                let result = c.client.try_charge(&sub_id);
+                let sub = c.client.get_subscription(&sub_id);
+                if now >= last.next_charge {
+                    prop_assert_eq!(result, Ok(Ok(())));
+                    prop_assert!(sub.next_charge > last.next_charge);
+                    prop_assert!(sub.next_charge > now);
+                    prop_assert_eq!(sub.charges, last.charges + 1);
+                } else {
+                    prop_assert_eq!(result, Err(Ok(Error::NotDue)));
+                    prop_assert_eq!(&sub, &last);
+                }
+                last = sub;
+            }
+        }
+    }
+
+    #[test]
+    fn next_charge_after_edges() {
+        // On time and late by less than a period keep the cadence.
+        assert_eq!(next_charge_after(100, 100, 10), Some(110));
+        assert_eq!(next_charge_after(100, 109, 10), Some(110));
+        // Exactly one period late resets to now + period.
+        assert_eq!(next_charge_after(100, 110, 10), Some(120));
+        // Cadence overflows but now + period fits.
+        assert_eq!(
+            next_charge_after(u64::MAX - 5, u64::MAX - 20, 10),
+            Some(u64::MAX - 10)
+        );
+        // Nothing fits.
+        assert_eq!(next_charge_after(u64::MAX, u64::MAX, 10), None);
+        assert_eq!(next_charge_after(u64::MAX - 5, u64::MAX - 5, 10), None);
+    }
+
+    #[test]
+    fn subscribe_refuses_a_first_charge_date_past_u64_max() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        env.ledger().set_timestamp(u64::MAX - PERIOD + 1);
+
+        assert_eq!(
+            c.client.try_subscribe(&c.subscriber, &plan_id),
+            Err(Ok(Error::ScheduleOverflow))
+        );
+        assert_eq!(c.token.balance(&c.subscriber), PRICE * 10);
+        assert_eq!(c.client.subscription_count(), 0);
+    }
+
+    #[test]
+    fn charge_at_the_end_of_time_fails_without_moving_funds() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        // The last moment a subscription can start: next_charge == u64::MAX.
+        env.ledger().set_timestamp(u64::MAX - PERIOD);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+        assert_eq!(c.client.get_subscription(&sub_id).next_charge, u64::MAX);
+
+        env.ledger().set_timestamp(u64::MAX);
+        let before = c.token.balance(&c.subscriber);
+        // Before this fix the schedule saturated at u64::MAX and the same
+        // subscription could be charged again and again at this timestamp.
+        assert_eq!(
+            c.client.try_charge(&sub_id),
+            Err(Ok(Error::ScheduleOverflow))
+        );
+        assert_eq!(c.token.balance(&c.subscriber), before);
+        let sub = c.client.get_subscription(&sub_id);
+        assert_eq!(sub.charges, 1);
+        assert_eq!(sub.next_charge, u64::MAX);
+    }
+}
