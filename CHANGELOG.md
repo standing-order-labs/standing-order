@@ -4,6 +4,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+- Tests with a hostile token that re-enters `charge` from `transfer_from`, showing a subscription is charged at most once per period; documented under Re-entrancy in `docs/ARCHITECTURE.md`.
+
 ## [0.1.0] - 2026-10-09
 
 ### Added

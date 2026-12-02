@@ -850,3 +850,189 @@ fn subscriptions_of_index_survives_ttl_extension() {
     assert_eq!(all.get(0), Some(s1));
     assert_eq!(all.get(1), Some(s2));
 }
+
+// ------------------------------------------------------------- re-entrancy
+
+/// A token that tries to call back into `charge` from inside `transfer_from`,
+/// the external call `charge` makes before it updates the subscription.
+mod hostile_token {
+    use soroban_sdk::{contract, contractimpl, contracttype, Address, Env};
+
+    use crate::SubscriptionManagerClient;
+
+    #[contracttype]
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Reentry {
+        NotTried,
+        Succeeded,
+        Rejected,
+    }
+
+    #[contracttype]
+    enum Key {
+        Balance(Address),
+        Target,
+        Propagate,
+        Reentry,
+    }
+
+    #[contract]
+    pub struct HostileToken;
+
+    fn balance_of(env: &Env, id: &Address) -> i128 {
+        env.storage()
+            .instance()
+            .get(&Key::Balance(id.clone()))
+            .unwrap_or(0)
+    }
+
+    fn move_funds(env: &Env, from: &Address, to: &Address, amount: i128) {
+        let from_balance = balance_of(env, from);
+        assert!(from_balance >= amount, "insufficient balance");
+        env.storage()
+            .instance()
+            .set(&Key::Balance(from.clone()), &(from_balance - amount));
+        let to_balance = balance_of(env, to);
+        env.storage()
+            .instance()
+            .set(&Key::Balance(to.clone()), &(to_balance + amount));
+    }
+
+    #[contractimpl]
+    impl HostileToken {
+        pub fn mint(env: Env, to: Address, amount: i128) {
+            let balance = balance_of(&env, &to);
+            env.storage()
+                .instance()
+                .set(&Key::Balance(to), &(balance + amount));
+        }
+
+        pub fn balance(env: Env, id: Address) -> i128 {
+            balance_of(&env, &id)
+        }
+
+        /// Arm the token: on the next `transfer_from` it calls
+        /// `manager.charge(sub_id)`. With `propagate`, a failed re-entry
+        /// aborts the transfer; otherwise the token swallows it and pays.
+        pub fn arm(env: Env, manager: Address, sub_id: u64, propagate: bool) {
+            env.storage()
+                .instance()
+                .set(&Key::Target, &(manager, sub_id));
+            env.storage().instance().set(&Key::Propagate, &propagate);
+        }
+
+        pub fn reentry(env: Env) -> Reentry {
+            env.storage()
+                .instance()
+                .get(&Key::Reentry)
+                .unwrap_or(Reentry::NotTried)
+        }
+
+        /// Used by `subscribe` for the first period. Never re-enters.
+        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+            from.require_auth();
+            move_funds(&env, &from, &to, amount);
+        }
+
+        pub fn transfer_from(env: Env, spender: Address, from: Address, to: Address, amount: i128) {
+            spender.require_auth();
+            let target: Option<(Address, u64)> = env.storage().instance().get(&Key::Target);
+            if let Some((manager, sub_id)) = target {
+                let outcome = SubscriptionManagerClient::new(&env, &manager).try_charge(&sub_id);
+                let reentry = if matches!(outcome, Ok(Ok(()))) {
+                    Reentry::Succeeded
+                } else {
+                    Reentry::Rejected
+                };
+                env.storage().instance().set(&Key::Reentry, &reentry);
+                let propagate: bool = env
+                    .storage()
+                    .instance()
+                    .get(&Key::Propagate)
+                    .unwrap_or(false);
+                if propagate && reentry == Reentry::Rejected {
+                    panic!("re-entry into charge was rejected");
+                }
+            }
+            move_funds(&env, &from, &to, amount);
+        }
+    }
+}
+
+use hostile_token::{HostileToken, HostileTokenClient, Reentry};
+
+struct Hostile<'a> {
+    client: SubscriptionManagerClient<'a>,
+    token: HostileTokenClient<'a>,
+    contract_id: Address,
+    merchant: Address,
+    subscriber: Address,
+    sub_id: u64,
+}
+
+/// A subscription paid in the hostile token, due for its second charge.
+fn hostile_setup(env: &Env) -> Hostile<'_> {
+    env.mock_all_auths();
+    env.ledger().set_timestamp(START);
+    let token = HostileTokenClient::new(env, &env.register(HostileToken, ()));
+    let contract_id = env.register(SubscriptionManager, ());
+    let client = SubscriptionManagerClient::new(env, &contract_id);
+    let merchant = Address::generate(env);
+    let subscriber = Address::generate(env);
+    token.mint(&subscriber, &(PRICE * 10));
+
+    let plan_id = client.create_plan(&merchant, &token.address, &PRICE, &PERIOD);
+    let sub_id = client.subscribe(&subscriber, &plan_id);
+    advance(env, PERIOD);
+    Hostile {
+        client,
+        token,
+        contract_id,
+        merchant,
+        subscriber,
+        sub_id,
+    }
+}
+
+#[test]
+fn reentrant_charge_from_token_is_rejected_and_charges_once() {
+    let env = Env::default();
+    let h = hostile_setup(&env);
+    h.token.arm(&h.contract_id, &h.sub_id, &false);
+
+    h.client.charge(&h.sub_id);
+
+    // Soroban refuses to call back into a contract that is already on the
+    // call stack, so the nested `charge` never ran.
+    assert_eq!(h.token.reentry(), Reentry::Rejected);
+    let sub = h.client.get_subscription(&h.sub_id);
+    assert_eq!(sub.status, SubscriptionStatus::Active);
+    assert_eq!(sub.charges, 2);
+    assert_eq!(sub.next_charge, START + 2 * PERIOD);
+    assert_eq!(h.token.balance(&h.merchant), 2 * PRICE);
+    assert_eq!(h.token.balance(&h.subscriber), 8 * PRICE);
+    assert!(!h.client.is_due(&h.sub_id));
+}
+
+#[test]
+fn token_that_aborts_on_failed_reentry_leaves_state_untouched() {
+    let env = Env::default();
+    let h = hostile_setup(&env);
+    h.token.arm(&h.contract_id, &h.sub_id, &true);
+
+    assert_eq!(
+        h.client.try_charge(&h.sub_id),
+        Err(Ok(Error::PaymentFailed))
+    );
+
+    // The token's panic rolls back its own writes, including the record of
+    // the attempt, and `charge` stops before touching the subscription.
+    assert_eq!(h.token.reentry(), Reentry::NotTried);
+    let sub = h.client.get_subscription(&h.sub_id);
+    assert_eq!(sub.status, SubscriptionStatus::Active);
+    assert_eq!(sub.charges, 1);
+    assert_eq!(sub.next_charge, START + PERIOD);
+    assert_eq!(h.token.balance(&h.merchant), PRICE);
+    assert_eq!(h.token.balance(&h.subscriber), 9 * PRICE);
+    assert!(h.client.is_due(&h.sub_id));
+}
