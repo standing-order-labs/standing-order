@@ -470,6 +470,175 @@ fn cancel_requires_subscriber_authorization() {
     assert_eq!(auths[0].0, c.subscriber);
 }
 
+// ------------------------------------------------------------ admin & pause
+
+#[test]
+fn init_admin_sets_admin_and_rejects_reinitialization() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(c.env);
+    let other = Address::generate(c.env);
+
+    assert_eq!(c.client.get_admin(), None);
+    assert_eq!(c.client.get_pending_admin(), None);
+    assert!(!c.client.is_paused());
+
+    c.client.init_admin(&admin);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, admin);
+    assert_eq!(c.client.get_admin(), Some(admin));
+
+    assert_eq!(
+        c.client.try_init_admin(&other),
+        Err(Ok(Error::AdminAlreadyInitialized))
+    );
+}
+
+#[test]
+fn admin_operations_fail_when_uninitialized() {
+    let env = Env::default();
+    let c = setup(&env);
+    let candidate = Address::generate(c.env);
+
+    assert_eq!(
+        c.client.try_nominate_admin(&candidate),
+        Err(Ok(Error::AdminNotInitialized))
+    );
+    assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
+    assert_eq!(c.client.try_pause(), Err(Ok(Error::AdminNotInitialized)));
+    assert_eq!(c.client.try_unpause(), Err(Ok(Error::AdminNotInitialized)));
+}
+
+#[test]
+fn admin_two_step_transfer_transitions_and_authorization() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(c.env);
+    let wrong_candidate = Address::generate(c.env);
+    let next_admin = Address::generate(c.env);
+
+    c.client.init_admin(&admin);
+
+    // Nominate a wrong address, then overwrite nomination before acceptance.
+    c.client.nominate_admin(&wrong_candidate);
+    assert_eq!(c.client.get_pending_admin(), Some(wrong_candidate));
+    c.client.nominate_admin(&next_admin);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, admin);
+    assert_eq!(c.client.get_admin(), Some(admin));
+    assert_eq!(c.client.get_pending_admin(), Some(next_admin.clone()));
+
+    // Pending admin accepts; old admin loses privileges and pending clears.
+    c.client.accept_admin();
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, next_admin);
+    assert_eq!(c.client.get_admin(), Some(next_admin.clone()));
+    assert_eq!(c.client.get_pending_admin(), None);
+
+    // Second accept fails because pending admin was cleared.
+    assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
+
+    // Pause requires the new admin's authorization.
+    c.client.pause();
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, next_admin);
+}
+
+#[test]
+fn admin_methods_reject_missing_authorization() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(c.env);
+    let next_admin = Address::generate(c.env);
+
+    c.client.init_admin(&admin);
+    c.client.nominate_admin(&next_admin);
+
+    env.set_auths(&[]);
+    assert!(c.client.try_accept_admin().is_err());
+    assert!(c.client.try_nominate_admin(&next_admin).is_err());
+    assert!(c.client.try_pause().is_err());
+
+    // Restore mocked auths, pause, then verify unpause rejects without auth.
+    env.mock_all_auths();
+    c.client.pause();
+    env.set_auths(&[]);
+    assert!(c.client.try_unpause().is_err());
+}
+
+#[test]
+fn pause_and_unpause_transitions_and_errors() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(c.env);
+    c.client.init_admin(&admin);
+
+    assert_eq!(c.client.try_unpause(), Err(Ok(Error::NotPaused)));
+
+    c.client.pause();
+    assert!(c.client.is_paused());
+    assert_eq!(c.client.try_pause(), Err(Ok(Error::AlreadyPaused)));
+
+    c.client.unpause();
+    assert!(!c.client.is_paused());
+    assert_eq!(c.client.try_unpause(), Err(Ok(Error::NotPaused)));
+}
+
+#[test]
+fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(c.env);
+    c.client.init_admin(&admin);
+
+    let plan_id = new_plan(&c);
+    let sub1 = c.client.subscribe(&c.subscriber, &plan_id);
+    let sub2 = c.client.subscribe(&c.subscriber, &plan_id);
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub2));
+
+    c.client.pause();
+    assert!(c.client.is_paused());
+    assert!(!c.client.is_due(&sub2));
+
+    // create_plan, subscribe, and charge revert while paused.
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &c.token.address, &PRICE, &PERIOD),
+        Err(Ok(Error::ContractPaused))
+    );
+    assert_eq!(
+        c.client.try_subscribe(&c.subscriber, &plan_id),
+        Err(Ok(Error::ContractPaused))
+    );
+    assert_eq!(c.client.try_charge(&sub2), Err(Ok(Error::ContractPaused)));
+
+    // Subscribers can still cancel while paused.
+    c.client.cancel(&sub1);
+    assert_eq!(
+        c.client.get_subscription(&sub1).status,
+        SubscriptionStatus::Cancelled
+    );
+
+    // After unpausing, normal operations resume.
+    c.client.unpause();
+    assert!(!c.client.is_paused());
+    assert!(c.client.is_due(&sub2));
+    c.client.charge(&sub2);
+    assert_eq!(c.client.get_subscription(&sub2).charges, 2);
+
+    let plan2 = new_plan(&c);
+    let sub3 = c.client.subscribe(&c.subscriber, &plan2);
+    assert_eq!(
+        c.client.get_subscription(&sub3).status,
+        SubscriptionStatus::Active
+    );
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]
