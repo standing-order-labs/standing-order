@@ -111,6 +111,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 13   | `ContractPaused`          | `create_plan`, `subscribe`, or `charge` called while paused    |
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 | 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
+| 16   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
 
 ## Security considerations
 
