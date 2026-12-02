@@ -140,6 +140,7 @@ Code 16 is left for `ScheduleOverflow`, proposed in #49.
 | Merchant over-charging | Amount fixed in plan; one charge per period; bounded by subscriber allowance. |
 | Stale approvals after cancel | `cancel` stops charges in this contract, but allowances persist on the token. Clients should revoke with `approve(..., 0, ...)`. Tracked in the backlog. |
 | Malicious token contract | Plans can only use tokens the admin has put on the allow-list (see [Token allow-list](#token-allow-list)). Frontends should still show which token a plan uses. |
+| Re-entrancy through the token | `charge` calls `transfer_from` before it updates the subscription, but Soroban rejects any call back into a contract that is already on the call stack. See [Re-entrancy](#re-entrancy). |
 | Keeper griefing | Failed charges revert cleanly. No funds or state at risk. |
 | Time manipulation | Uses ledger timestamp, which validators cannot skew meaningfully relative to a 1-hour minimum period. |
 | Storage expiry | Entries extend TTL on use, and `bump_subscription(sub_id)` extends both a subscription and its plan without modifying values. An entry not touched for >30 days may archive and must be restored at the ledger level. |
@@ -151,6 +152,17 @@ Code 16 is left for `ScheduleOverflow`, proposed in #49.
 - **How a token becomes eligible:** the admin calls `allow_token(token)`, which stores `AllowedToken(token)` and emits `TokenAllowed`. `is_token_allowed(token)` reports the current state.
 - **Removing a token:** `disallow_token(token)` deletes the entry and emits `TokenDisallowed`. Only `create_plan` checks the list, so existing plans and subscriptions in that token keep working: they can still be charged and cancelled. Merchants who want to stop them deactivate their plans.
 - The list only says which token contracts plans may name; it does not change how tokens are called.
+
+### Re-entrancy
+
+`subscribe` and `charge` call the plan's token, which can be any contract. `charge` makes that call (`transfer_from`) before it advances `next_charge`, the order that would allow double charging on platforms with re-entrant calls.
+
+Soroban does not allow a contract to be re-entered: while `SubscriptionManager` is on the call stack, any call back into it fails in the host. The tests in `contracts/subscription-manager/src/test.rs` (`reentrant_charge_from_token_is_rejected_and_charges_once` and `token_that_aborts_on_failed_reentry_leaves_state_untouched`) use a hostile token whose `transfer_from` calls `charge` again for the same subscription:
+
+- If the token ignores the failed re-entry and completes the transfer, the outer `charge` succeeds once: `charges` goes up by one, `next_charge` moves one period, and exactly one payment reaches the merchant.
+- If the token aborts because the re-entry failed, `charge` returns `PaymentFailed` and nothing changes: the subscription, its schedule and both balances stay as they were, and the token's own writes are rolled back.
+
+Either way a token cannot use re-entry to charge a subscription twice in one period. Tokens can still misbehave in other ways (lie about balances, refuse transfers), which is why plans are limited to the [token allow-list](#token-allow-list).
 
 ## Design decisions
 
