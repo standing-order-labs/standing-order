@@ -4,8 +4,12 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Fixed
+- Schedule arithmetic in `subscribe` and `charge` is checked instead of saturating. A next charge date past `u64::MAX` now returns the new `ScheduleOverflow` error (code 19) before any funds move; before, a subscription stuck at `u64::MAX` could be charged repeatedly.
+
 ### Added
 - Token allow-list: `allow_token`, `disallow_token` and `is_token_allowed`, managed by the admin. `create_plan` rejects tokens that are not listed with `TokenNotAllowed`. The list starts empty, so a new deployment needs `init_admin` and `allow_token` before the first plan.
+- Property tests for the schedule (`next_charge` only moves forward and never wraps), run with 10,000 cases in CI.
 
 ## [0.1.0] - 2026-10-09
 
