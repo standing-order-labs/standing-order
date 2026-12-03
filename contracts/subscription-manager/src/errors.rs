@@ -13,6 +13,9 @@ pub enum Error {
     PlanNotFound = 3,
     /// The plan was deactivated by its merchant.
     PlanInactive = 4,
+    /// The plan has reached its `max_subscribers` cap. (Code 16: codes 10-15
+    /// are reserved by the admin/pause work.)
+    PlanFull = 16,
     /// No subscription exists with the given id.
     SubscriptionNotFound = 5,
     /// The subscription has been cancelled.

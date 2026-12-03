@@ -468,6 +468,154 @@ fn cancel_twice_fails() {
     );
 }
 
+// ------------------------------------------------------------ subscriber cap
+
+/// A funded subscriber who has approved the contract.
+fn funded_subscriber(c: &Ctx) -> Address {
+    let who = Address::generate(c.env);
+    c.token_admin.mint(&who, &(PRICE * 10));
+    c.token
+        .approve(&who, &c.contract_id, &(PRICE * 10), &APPROVE_UNTIL);
+    who
+}
+
+#[test]
+fn plans_are_uncapped_by_default() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    assert_eq!(c.client.get_plan(&plan_id).max_subscribers, None);
+
+    for _ in 0..5 {
+        let who = funded_subscriber(&c);
+        c.client.subscribe(&who, &plan_id);
+    }
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 5);
+}
+
+#[test]
+fn set_max_subscribers_updates_plan_and_requires_merchant_auth() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    c.client.set_max_subscribers(&plan_id, &Some(2));
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(c.client.get_plan(&plan_id).max_subscribers, Some(2));
+
+    c.client.set_max_subscribers(&plan_id, &None);
+    assert_eq!(c.client.get_plan(&plan_id).max_subscribers, None);
+}
+
+#[test]
+fn set_max_subscribers_rejects_unknown_and_inactive_plans() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(
+        c.client.try_set_max_subscribers(&99, &Some(1)),
+        Err(Ok(Error::PlanNotFound))
+    );
+
+    let plan_id = new_plan(&c);
+    c.client.deactivate_plan(&plan_id);
+    assert_eq!(
+        c.client.try_set_max_subscribers(&plan_id, &Some(1)),
+        Err(Ok(Error::PlanInactive))
+    );
+}
+
+#[test]
+fn subscribe_below_cap_succeeds_and_at_cap_fails() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.set_max_subscribers(&plan_id, &Some(2));
+
+    c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+    let second = funded_subscriber(&c);
+    c.client.subscribe(&second, &plan_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 2);
+
+    let third = funded_subscriber(&c);
+    assert_eq!(
+        c.client.try_subscribe(&third, &plan_id),
+        Err(Ok(Error::PlanFull))
+    );
+    // The rejected subscriber paid nothing and no subscription was created.
+    assert_eq!(c.token.balance(&third), PRICE * 10);
+    assert_eq!(c.client.subscription_count(), 2);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 2);
+}
+
+#[test]
+fn cancelling_frees_a_slot_under_the_cap() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.set_max_subscribers(&plan_id, &Some(1));
+
+    let first = c.client.subscribe(&c.subscriber, &plan_id);
+    let other = funded_subscriber(&c);
+    assert_eq!(
+        c.client.try_subscribe(&other, &plan_id),
+        Err(Ok(Error::PlanFull))
+    );
+
+    c.client.cancel(&first);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+    c.client.subscribe(&other, &plan_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+}
+
+#[test]
+fn lowering_cap_below_current_count_keeps_existing_subscribers() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let first = c.client.subscribe(&c.subscriber, &plan_id);
+    let second_who = funded_subscriber(&c);
+    c.client.subscribe(&second_who, &plan_id);
+
+    c.client.set_max_subscribers(&plan_id, &Some(1));
+
+    // Existing subscriptions keep being charged.
+    advance(c.env, PERIOD);
+    c.client.charge(&first);
+    assert_eq!(c.client.get_subscription(&first).charges, 2);
+
+    // New ones are blocked until the count drops below the cap.
+    let third = funded_subscriber(&c);
+    assert_eq!(
+        c.client.try_subscribe(&third, &plan_id),
+        Err(Ok(Error::PlanFull))
+    );
+    c.client.cancel(&first);
+    assert_eq!(
+        c.client.try_subscribe(&third, &plan_id),
+        Err(Ok(Error::PlanFull))
+    );
+}
+
+#[test]
+fn cap_is_counted_per_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let capped = new_plan(&c);
+    let open = new_plan(&c);
+    c.client.set_max_subscribers(&capped, &Some(1));
+
+    c.client.subscribe(&c.subscriber, &capped);
+    let other = funded_subscriber(&c);
+    c.client.subscribe(&other, &open);
+
+    assert_eq!(c.client.active_subscriber_count(&capped), 1);
+    assert_eq!(c.client.active_subscriber_count(&open), 1);
+    assert_eq!(c.client.active_subscriber_count(&99), 0);
+}
+
 #[test]
 fn cancel_requires_subscriber_authorization() {
     let env = Env::default();

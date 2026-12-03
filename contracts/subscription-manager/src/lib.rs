@@ -154,6 +154,7 @@ impl SubscriptionManager {
             amount,
             period,
             active: true,
+            max_subscribers: None,
         };
         storage::set_plan(&env, plan_id, &plan);
         storage::add_plan_of(&env, &merchant, plan_id);
@@ -167,6 +168,32 @@ impl SubscriptionManager {
         }
         .publish(&env);
         Ok(plan_id)
+    }
+
+    /// Cap the number of active subscriptions a plan accepts. `None` removes
+    /// the cap. Lowering the cap below the current count never cancels anyone;
+    /// it only blocks new subscriptions until enough subscribers cancel.
+    /// Requires the merchant's authorization.
+    pub fn set_max_subscribers(
+        env: Env,
+        plan_id: u64,
+        max_subscribers: Option<u32>,
+    ) -> Result<(), Error> {
+        let mut plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        plan.merchant.require_auth();
+        if !plan.active {
+            return Err(Error::PlanInactive);
+        }
+
+        storage::extend_instance(&env);
+        plan.max_subscribers = max_subscribers;
+        storage::set_plan(&env, plan_id, &plan);
+        events::MaxSubscribersSet {
+            plan_id,
+            max_subscribers,
+        }
+        .publish(&env);
+        Ok(())
     }
 
     /// Stop a plan. No new subscriptions are accepted and existing ones can no
@@ -199,6 +226,12 @@ impl SubscriptionManager {
         if !plan.active {
             return Err(Error::PlanInactive);
         }
+        let active_subs = storage::active_subs(&env, plan_id);
+        if let Some(max) = plan.max_subscribers {
+            if active_subs >= max {
+                return Err(Error::PlanFull);
+            }
+        }
 
         token::TokenClient::new(&env, &plan.token).transfer(
             &subscriber,
@@ -217,6 +250,7 @@ impl SubscriptionManager {
         };
         storage::set_sub(&env, sub_id, &sub);
         storage::add_subscription_of(&env, &sub.subscriber, sub_id);
+        storage::set_active_subs(&env, plan_id, active_subs.saturating_add(1));
 
         events::Subscribed {
             sub_id,
@@ -239,6 +273,8 @@ impl SubscriptionManager {
         storage::extend_instance(&env);
         sub.status = SubscriptionStatus::Cancelled;
         storage::set_sub(&env, sub_id, &sub);
+        let active_subs = storage::active_subs(&env, sub.plan_id);
+        storage::set_active_subs(&env, sub.plan_id, active_subs.saturating_sub(1));
         events::Cancelled { sub_id }.publish(&env);
         Ok(())
     }
@@ -318,6 +354,12 @@ impl SubscriptionManager {
 
     pub fn subscription_count(env: Env) -> u64 {
         storage::sub_count(&env)
+    }
+
+    /// Number of `Active` subscriptions on a plan, as counted for
+    /// `max_subscribers`. Returns 0 for unknown plans.
+    pub fn active_subscriber_count(env: Env, plan_id: u64) -> u32 {
+        storage::active_subs(&env, plan_id)
     }
 
     /// Paginated list of subscription ids created by `subscriber` in creation order.

@@ -40,6 +40,16 @@ stateDiagram-v2
 
 A plan may be deactivated by its merchant at any time. A deactivated plan accepts no new subscribers and none of its subscriptions can be charged; subscriptions remain `Active` in storage.
 
+## Subscriber cap
+
+A merchant can limit how many **active** subscriptions a plan accepts with `set_max_subscribers(plan_id, Some(n))` (merchant authorization; the plan must be active). `None` removes the cap.
+
+- **Default:** new plans have `max_subscribers = None`, i.e. no cap.
+- **Enforcement:** `subscribe` fails with `PlanFull` (error code `16`) when the plan already has `n` active subscriptions. The check runs before any funds move.
+- **Counting:** the contract keeps an `ActiveSubs(plan_id)` counter in persistent storage (`u32`, TTL extended on read/write like `Plan`). `subscribe` increments it and `cancel` decrements it, so cancelling frees a slot. `active_subscriber_count(plan_id)` exposes it.
+- **Lowering the cap** below the current count never cancels anyone. Existing subscriptions keep being charged; new subscriptions are refused until enough subscribers cancel.
+- Changes emit a `MaxSubscribersSet { plan_id, max_subscribers }` event.
+
 ## Payment flow
 
 1. `subscribe` calls `token.transfer(subscriber, merchant, amount)` under the subscriber's authorization.
