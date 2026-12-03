@@ -166,3 +166,30 @@ pub fn add_subscription_of(env: &Env, subscriber: &Address, sub_id: u64) {
         .persistent()
         .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
+
+pub fn get_plans_of(env: &Env, merchant: &Address) -> Vec<u64> {
+    let key = DataKey::PlansOf(merchant.clone());
+    match env.storage().persistent().get::<_, Vec<u64>>(&key) {
+        Some(ids) => {
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            ids
+        }
+        None => Vec::new(env),
+    }
+}
+
+pub fn add_plan_of(env: &Env, merchant: &Address, plan_id: u64) {
+    let key = DataKey::PlansOf(merchant.clone());
+    let mut ids: Vec<u64> = env
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| Vec::new(env));
+    ids.push_back(plan_id);
+    env.storage().persistent().set(&key, &ids);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}

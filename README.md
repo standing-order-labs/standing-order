@@ -58,7 +58,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `subscribe`       | subscriber | Enrol in a plan; first period is paid immediately.                |
 | `cancel`          | subscriber | Cancel a subscription.                                            |
 | `charge`          | anyone     | Pull the next payment once due. Missed periods are skipped.       |
-| `get_plan` / `get_subscription` / `is_due` / `plan_count` / `subscription_count` / `version` | anyone | Read-only views. |
+| `get_plan` / `get_subscription` / `is_due` / `plan_count` / `subscription_count` / `list_plans` / `version` | anyone | Read-only views. `list_plans(merchant, start, limit)` pages through a merchant's plan ids. |
 
 Errors are listed in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
 
