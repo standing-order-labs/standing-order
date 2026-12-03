@@ -129,6 +129,16 @@ Code 16 is left for `ScheduleOverflow`, proposed in #49.
 | Storage expiry | Entries extend TTL on use, and `bump_subscription(sub_id)` extends both a subscription and its plan without modifying values. An entry not touched for >30 days may archive and must be restored at the ledger level. |
 | Upgrades / admin | None in v0.1 by design. |
 
+### Re-entrancy
+
+`subscribe` and `charge` call the plan's token, which can be any contract. `charge` makes that call (`transfer_from`) before it advances `next_charge`, the order that would allow double charging on platforms with re-entrant calls.
+
+Soroban does not allow a contract to be re-entered: while `SubscriptionManager` is on the call stack, any call back into it fails in the host. The tests in `contracts/subscription-manager/src/test.rs` (`reentrant_charge_from_token_is_rejected_and_charges_once` and `token_that_aborts_on_failed_reentry_leaves_state_untouched`) use a hostile token whose `transfer_from` calls `charge` again for the same subscription:
+
+- If the token ignores the failed re-entry and completes the transfer, the outer `charge` succeeds once: `charges` goes up by one, `next_charge` moves one period, and exactly one payment reaches the merchant.
+- If the token aborts because the re-entry failed, `charge` returns `PaymentFailed` and nothing changes: the subscription, its schedule and both balances stay as they were, and the token's own writes are rolled back.
+
+Either way a token cannot use re-entry to charge a subscription twice in one period. Tokens can still misbehave in other ways (lie about balances, refuse transfers), which is why frontends should only offer vetted tokens.
 ### Token allow-list
 
 - **Default state: empty.** A fresh deployment accepts no token, so no plan can be created until an admin exists (`init_admin`) and has called `allow_token(token)` for each token merchants may use.
