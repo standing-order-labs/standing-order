@@ -7,6 +7,7 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | Function          | Requires auth from      |
 | ----------------- | ----------------------- |
 | `create_plan`     | `merchant` argument     |
+| `set_trial_period` | the plan's merchant    |
 | `deactivate_plan` | the plan's merchant     |
 | `subscribe`       | `subscriber` argument   |
 | `set_max_subscribers` | the plan's merchant |
@@ -30,7 +31,7 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 
 ## Events
 
-`PlanCreated`, `PlanDeactivated`, `Subscribed`, `Charged`, `Cancelled`. Ids are indexed as topics.
+`PlanCreated`, `PlanDeactivated`, `TrialPeriodSet`, `Subscribed`, `Charged`, `Cancelled`. Ids are indexed as topics.
 
 ## Develop
 

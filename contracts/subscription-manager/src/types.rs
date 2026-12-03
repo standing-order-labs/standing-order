@@ -12,6 +12,9 @@ pub struct Plan {
     pub amount: i128,
     /// Seconds between charges.
     pub period: u64,
+    /// Free-trial length in seconds before the first charge. `0` means no
+    /// trial: the first period is paid on `subscribe`.
+    pub trial_period: u64,
     /// `false` once the merchant deactivates the plan.
     pub active: bool,
     /// Maximum number of active subscriptions the plan accepts. `None` (the
@@ -34,7 +37,8 @@ pub struct Subscription {
     pub subscriber: Address,
     /// Ledger timestamp (seconds) from which the next charge may be pulled.
     pub next_charge: u64,
-    /// Number of successful payments so far (including the first).
+    /// Number of successful payments so far (including the first). Starts at
+    /// `0` for a subscription that begins with a free trial.
     pub charges: u32,
     pub status: SubscriptionStatus,
 }
