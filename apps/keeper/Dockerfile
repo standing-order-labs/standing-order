@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1
+#
+# Standing Order keeper image. Build from the repository root so the npm
+# workspace (root package.json + package-lock.json) is in the build context:
+#
+#   docker build -f apps/keeper/Dockerfile -t standing-order-keeper .
+#
+# Configuration comes from environment variables at run time (see
+# apps/keeper/README.md). No .env file or secret is copied into the image.
+
+ARG NODE_VERSION=22
+
+# ---------------------------------------------------------------- build stage
+FROM node:${NODE_VERSION}-bookworm-slim AS build
+WORKDIR /app
+
+# Install the keeper workspace's dependencies from the lockfile first so this
+# layer is cached until a manifest changes.
+COPY package.json package-lock.json ./
+COPY apps/keeper/package.json apps/keeper/
+RUN npm ci --workspace apps/keeper --include-workspace-root=false
+
+COPY apps/keeper/tsconfig.json apps/keeper/
+COPY apps/keeper/src apps/keeper/src
+RUN npm run build -w apps/keeper
+
+# -------------------------------------------------------------- runtime stage
+FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY apps/keeper/package.json apps/keeper/
+RUN npm ci --workspace apps/keeper --include-workspace-root=false --omit=dev \
+  && npm cache clean --force
+
+COPY --from=build /app/apps/keeper/dist apps/keeper/dist
+
+# The keeper only needs outbound HTTPS to the RPC endpoint; run unprivileged.
+USER node
+WORKDIR /app/apps/keeper
+
+# Same entrypoint as `npm run start` / `npm run once`, but reading configuration
+# from the container environment instead of `--env-file=.env`.
+# Pass `--once` after the image name for a single pass (useful for cron).
+ENTRYPOINT ["node", "dist/index.js"]
