@@ -43,5 +43,9 @@ pub enum DataKey {
     Plan(u64),
     PlansOf(Address),
     Sub(u64),
+    Admin,
+    PendingAdmin,
+    Paused,
+    AllowedToken(Address),
     SubscriptionsOf(Address),
 }
