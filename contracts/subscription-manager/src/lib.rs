@@ -29,6 +29,21 @@ use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 /// "charge every second" plans.
 pub const MIN_PERIOD_SECS: u64 = 3_600;
 
+/// The `next_charge` after a successful charge at `now`, or `None` if it
+/// cannot be represented.
+///
+/// Keeps the subscription on its original cadence (`next_charge + period`)
+/// unless that is not in the future, in which case missed periods are skipped
+/// and the next charge is one period from `now`. For `period > 0` and
+/// `now >= next_charge` the result is strictly greater than both `now` and
+/// `next_charge`, so the schedule only moves forward.
+pub(crate) fn next_charge_after(next_charge: u64, now: u64, period: u64) -> Option<u64> {
+    match next_charge.checked_add(period) {
+        Some(next) if next > now => Some(next),
+        _ => now.checked_add(period),
+    }
+}
+
 #[contract]
 pub struct SubscriptionManager;
 
@@ -198,6 +213,11 @@ impl SubscriptionManager {
         if !plan.active {
             return Err(Error::PlanInactive);
         }
+        let next_charge = env
+            .ledger()
+            .timestamp()
+            .checked_add(plan.period)
+            .ok_or(Error::ScheduleOverflow)?;
 
         token::TokenClient::new(&env, &plan.token).transfer(
             &subscriber,
@@ -210,7 +230,7 @@ impl SubscriptionManager {
         let sub = Subscription {
             plan_id,
             subscriber: subscriber.clone(),
-            next_charge: env.ledger().timestamp().saturating_add(plan.period),
+            next_charge,
             charges: 1,
             status: SubscriptionStatus::Active,
         };
@@ -263,6 +283,10 @@ impl SubscriptionManager {
         if now < sub.next_charge {
             return Err(Error::NotDue);
         }
+        // Worked out before the transfer so an unrepresentable schedule moves
+        // no funds.
+        let next =
+            next_charge_after(sub.next_charge, now, plan.period).ok_or(Error::ScheduleOverflow)?;
 
         let res = token::TokenClient::new(&env, &plan.token).try_transfer_from(
             &env.current_contract_address(),
@@ -275,11 +299,6 @@ impl SubscriptionManager {
         }
 
         storage::extend_instance(&env);
-        let mut next = sub.next_charge.saturating_add(plan.period);
-        if next <= now {
-            // Keeper was late by more than one period: skip the missed ones.
-            next = now.saturating_add(plan.period);
-        }
         sub.next_charge = next;
         sub.charges = sub.charges.saturating_add(1);
         storage::set_sub(&env, sub_id, &sub);
