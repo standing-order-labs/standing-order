@@ -35,4 +35,9 @@ pub enum Error {
     AlreadyPaused = 14,
     /// The contract is not paused.
     NotPaused = 15,
+    // 16 is ScheduleOverflow in PR #49.
+    /// The token is not on the allow-list, so plans cannot use it.
+    TokenNotAllowed = 17,
+    /// The token is already on the allow-list.
+    TokenAlreadyAllowed = 18,
 }
