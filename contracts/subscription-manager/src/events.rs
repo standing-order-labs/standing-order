@@ -35,6 +35,18 @@ pub struct Charged {
 }
 
 #[contractevent]
+pub struct TokenAllowed {
+    #[topic]
+    pub token: Address,
+}
+
+#[contractevent]
+pub struct TokenDisallowed {
+    #[topic]
+    pub token: Address,
+}
+
+#[contractevent]
 pub struct Cancelled {
     #[topic]
     pub sub_id: u64,

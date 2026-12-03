@@ -107,9 +107,39 @@ impl SubscriptionManager {
         Ok(())
     }
 
+    /// Add `token` to the allow-list so merchants can create plans with it.
+    /// Requires the admin's authorization.
+    pub fn allow_token(env: Env, token: Address) -> Result<(), Error> {
+        let admin = storage::get_admin(&env).ok_or(Error::AdminNotInitialized)?;
+        admin.require_auth();
+        if storage::is_token_allowed(&env, &token) {
+            return Err(Error::TokenAlreadyAllowed);
+        }
+        storage::extend_instance(&env);
+        storage::set_token_allowed(&env, &token, true);
+        events::TokenAllowed { token }.publish(&env);
+        Ok(())
+    }
+
+    /// Remove `token` from the allow-list. New plans can no longer use it;
+    /// existing plans and subscriptions are not affected. Requires the
+    /// admin's authorization.
+    pub fn disallow_token(env: Env, token: Address) -> Result<(), Error> {
+        let admin = storage::get_admin(&env).ok_or(Error::AdminNotInitialized)?;
+        admin.require_auth();
+        if !storage::is_token_allowed(&env, &token) {
+            return Err(Error::TokenNotAllowed);
+        }
+        storage::extend_instance(&env);
+        storage::set_token_allowed(&env, &token, false);
+        events::TokenDisallowed { token }.publish(&env);
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- merchants
 
-    /// Create a plan. Requires the merchant's authorization. Returns the plan id.
+    /// Create a plan. Requires the merchant's authorization, and `token` must be
+    /// on the allow-list (see `allow_token`). Returns the plan id.
     pub fn create_plan(
         env: Env,
         merchant: Address,
@@ -126,6 +156,9 @@ impl SubscriptionManager {
         }
         if period < MIN_PERIOD_SECS {
             return Err(Error::InvalidPeriod);
+        }
+        if !storage::is_token_allowed(&env, &token) {
+            return Err(Error::TokenNotAllowed);
         }
 
         storage::extend_instance(&env);
@@ -354,6 +387,11 @@ impl SubscriptionManager {
 
     pub fn is_paused(env: Env) -> bool {
         storage::is_paused(&env)
+    }
+
+    /// `true` if plans can be created with `token`.
+    pub fn is_token_allowed(env: Env, token: Address) -> bool {
+        storage::is_token_allowed(&env, &token)
     }
 
     /// Contract version, bumped on every release.

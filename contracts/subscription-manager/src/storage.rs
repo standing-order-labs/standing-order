@@ -110,6 +110,29 @@ pub fn set_paused(env: &Env, paused: bool) {
     env.storage().instance().set(&DataKey::Paused, &paused);
 }
 
+pub fn is_token_allowed(env: &Env, token: &Address) -> bool {
+    let key = DataKey::AllowedToken(token.clone());
+    let allowed = env.storage().persistent().has(&key);
+    if allowed {
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    allowed
+}
+
+pub fn set_token_allowed(env: &Env, token: &Address, allowed: bool) {
+    let key = DataKey::AllowedToken(token.clone());
+    if allowed {
+        env.storage().persistent().set(&key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    } else {
+        env.storage().persistent().remove(&key);
+    }
+}
+
 pub fn bump_subscription(env: &Env, sub_id: u64) -> Result<(), Error> {
     let sub = get_sub(env, sub_id).ok_or(Error::SubscriptionNotFound)?;
     let _plan = get_plan(env, sub.plan_id).ok_or(Error::PlanNotFound)?;

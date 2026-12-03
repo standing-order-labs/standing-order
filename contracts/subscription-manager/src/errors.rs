@@ -38,4 +38,9 @@ pub enum Error {
     /// The next charge date would be past the largest representable ledger
     /// timestamp, so the schedule cannot advance. No funds move.
     ScheduleOverflow = 16,
+    // 16 is ScheduleOverflow in PR #49.
+    /// The token is not on the allow-list, so plans cannot use it.
+    TokenNotAllowed = 17,
+    /// The token is already on the allow-list.
+    TokenAlreadyAllowed = 18,
 }

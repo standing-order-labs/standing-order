@@ -57,7 +57,19 @@ fn advance(env: &Env, secs: u64) {
     env.ledger().with_mut(|l| l.timestamp += secs);
 }
 
+/// Puts the test token on the allow-list, first initializing an admin if the
+/// test has not set one.
+fn allow_test_token(c: &Ctx) {
+    if c.client.get_admin().is_none() {
+        c.client.init_admin(&Address::generate(c.env));
+    }
+    if !c.client.is_token_allowed(&c.token.address) {
+        c.client.allow_token(&c.token.address);
+    }
+}
+
 fn new_plan(c: &Ctx) -> u64 {
+    allow_test_token(c);
     c.client
         .create_plan(&c.merchant, &c.token.address, &PRICE, &PERIOD)
 }
@@ -1004,4 +1016,95 @@ mod schedule {
         assert_eq!(sub.charges, 1);
         assert_eq!(sub.next_charge, u64::MAX);
     }
+// ---------------------------------------------------------- token allow-list
+
+#[test]
+fn create_plan_rejects_tokens_not_on_the_allow_list() {
+    let env = Env::default();
+    let c = setup(&env);
+    // No admin and an empty list: nothing is allowed.
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &c.token.address, &PRICE, &PERIOD),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+
+    // Another token stays unlisted after the test token is allowed.
+    allow_test_token(&c);
+    let other = env
+        .register_stellar_asset_contract_v2(Address::generate(&env))
+        .address();
+    assert!(!c.client.is_token_allowed(&other));
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &other, &PRICE, &PERIOD),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert_eq!(c.client.plan_count(), 0);
+}
+
+#[test]
+fn allowing_and_disallowing_a_token() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    c.client.init_admin(&admin);
+    let token = c.token.address.clone();
+
+    c.client.allow_token(&token);
+    assert!(c.client.is_token_allowed(&token));
+    assert_eq!(
+        c.client.try_allow_token(&token),
+        Err(Ok(Error::TokenAlreadyAllowed))
+    );
+    let plan_id = c.client.create_plan(&c.merchant, &token, &PRICE, &PERIOD);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    c.client.disallow_token(&token);
+    assert!(!c.client.is_token_allowed(&token));
+    assert_eq!(
+        c.client.try_disallow_token(&token),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &token, &PRICE, &PERIOD),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+
+    // Existing plans and subscriptions keep working.
+    advance(&env, PERIOD);
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+
+    // Listing it again makes it usable for new plans.
+    c.client.allow_token(&token);
+    assert_eq!(
+        c.client.create_plan(&c.merchant, &token, &PRICE, &PERIOD),
+        plan_id + 1
+    );
+}
+
+#[test]
+fn allow_list_changes_need_the_admin() {
+    let env = Env::default();
+    let c = setup(&env);
+    let token = c.token.address.clone();
+    assert_eq!(
+        c.client.try_allow_token(&token),
+        Err(Ok(Error::AdminNotInitialized))
+    );
+    assert_eq!(
+        c.client.try_disallow_token(&token),
+        Err(Ok(Error::AdminNotInitialized))
+    );
+
+    c.client.init_admin(&Address::generate(&env));
+    env.mock_auths(&[]);
+    assert!(c.client.try_allow_token(&token).is_err());
+    env.mock_all_auths();
+    c.client.allow_token(&token);
+    env.mock_auths(&[]);
+    assert!(c.client.try_disallow_token(&token).is_err());
+    assert!(c.client.is_token_allowed(&token));
 }

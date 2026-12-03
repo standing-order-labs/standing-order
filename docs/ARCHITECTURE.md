@@ -64,6 +64,7 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 | `Admin`            | instance   | `Address`      | Optional admin set by `init_admin`                 |
 | `PendingAdmin`     | instance   | `Address`      | Nominated admin awaiting `accept_admin`            |
 | `Paused`           | instance   | `bool`         | Emergency pause flag (`false` when unset)          |
+| `AllowedToken(token)` | persistent | `bool`      | Present (`true`) only for allow-listed tokens; removed by `disallow_token`; TTL extended on read/write |
 | `Plan(plan_id)`    | persistent | `Plan`         | TTL extended on read/write                         |
 | `Sub(sub_id)`      | persistent | `Subscription` | TTL extended on read/write                         |
 | `SubscriptionsOf(subscriber)` | persistent | `Vec<u64>`    | Ordered list of `sub_id`s for `subscriber`; TTL extended on read/write |
@@ -83,7 +84,9 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `accept_admin`    | pending admin             | Completes two-step transfer and clears `PendingAdmin`          |
 | `pause`           | current admin             | Blocks `create_plan`, `subscribe`, and `charge`                |
 | `unpause`         | current admin             | Re-enables `create_plan`, `subscribe`, and `charge`            |
-| `create_plan`     | merchant                  | Reverts with `ContractPaused` while paused                     |
+| `allow_token`     | current admin             | Adds a token to the allow-list; `TokenAlreadyAllowed` if listed |
+| `disallow_token`  | current admin             | Removes a token; `TokenNotAllowed` if not listed               |
+| `create_plan`     | merchant                  | Reverts with `ContractPaused` while paused and `TokenNotAllowed` for unlisted tokens |
 | `deactivate_plan` | plan's merchant           | Remains allowed while paused                                   |
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
@@ -112,6 +115,10 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 | 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
 | 16   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
+| 17   | `TokenNotAllowed`         | `create_plan` or `disallow_token` with a token not on the allow-list |
+| 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
+
+Code 16 is left for `ScheduleOverflow`, proposed in #49.
 
 ## Security considerations
 
@@ -119,11 +126,18 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | ---- | ------------------- |
 | Merchant over-charging | Amount fixed in plan; one charge per period; bounded by subscriber allowance. |
 | Stale approvals after cancel | `cancel` stops charges in this contract, but allowances persist on the token. Clients should revoke with `approve(..., 0, ...)`. Tracked in the backlog. |
-| Malicious token contract | A merchant can set any token address. Frontends must only offer vetted tokens. Allow-listing is on the roadmap. |
+| Malicious token contract | Plans can only use tokens the admin has put on the allow-list (see [Token allow-list](#token-allow-list)). Frontends should still show which token a plan uses. |
 | Keeper griefing | Failed charges revert cleanly. No funds or state at risk. |
 | Time manipulation | Uses ledger timestamp, which validators cannot skew meaningfully relative to a 1-hour minimum period. |
 | Storage expiry | Entries extend TTL on use, and `bump_subscription(sub_id)` extends both a subscription and its plan without modifying values. An entry not touched for >30 days may archive and must be restored at the ledger level. |
 | Upgrades / admin | None in v0.1 by design. |
+
+### Token allow-list
+
+- **Default state: empty.** A fresh deployment accepts no token, so no plan can be created until an admin exists (`init_admin`) and has called `allow_token(token)` for each token merchants may use.
+- **How a token becomes eligible:** the admin calls `allow_token(token)`, which stores `AllowedToken(token)` and emits `TokenAllowed`. `is_token_allowed(token)` reports the current state.
+- **Removing a token:** `disallow_token(token)` deletes the entry and emits `TokenDisallowed`. Only `create_plan` checks the list, so existing plans and subscriptions in that token keep working: they can still be charged and cancelled. Merchants who want to stop them deactivate their plans.
+- The list only says which token contracts plans may name; it does not change how tokens are called.
 
 ## Design decisions
 
