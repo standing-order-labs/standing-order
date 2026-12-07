@@ -1530,6 +1530,20 @@ mod schedule {
     }
 
     #[test]
+    fn subscribe_refuses_a_trial_ending_past_u64_max() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        c.client.set_trial_period(&plan_id, &u64::MAX);
+
+        assert_eq!(
+            c.client.try_subscribe(&c.subscriber, &plan_id),
+            Err(Ok(Error::ScheduleOverflow))
+        );
+        assert_eq!(c.client.subscription_count(), 0);
+    }
+
+    #[test]
     fn charge_at_the_end_of_time_fails_without_moving_funds() {
         let env = Env::default();
         let c = setup(&env);
