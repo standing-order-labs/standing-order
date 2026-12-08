@@ -1,0 +1,45 @@
+# Contract event schema
+
+This is the indexer-facing schema for events emitted by
+`subscription-manager`. It is derived from
+[`contracts/subscription-manager/src/events.rs`](../contracts/subscription-manager/src/events.rs);
+that file is the source of truth for event fields and `#[topic]` annotations.
+
+## Encoding conventions
+
+Every event uses Soroban SDK's default `#[contractevent]` encoding:
+
+1. Topic 0 is the fixed lower-snake-case event name.
+2. Each field marked `#[topic]` follows in declaration order.
+3. Fields not marked `#[topic]` form a symbol-keyed data map.
+
+The examples below are JSON-friendly projections, rather than raw XDR. Addresses
+are shown as quoted StrKey placeholders. `u64` and `i128` values are decimal
+strings so consumers do not lose precision in JavaScript; `u32` values are JSON
+numbers. An empty object means the event has no data fields.
+
+## `PlanCreated`
+
+Emitted by `create_plan` after the plan is stored.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `plan_created` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | `merchant` | `Address` |
+| Data | `token` | `Address` |
+| Data | `amount` | `i128` |
+| Data | `period` | `u64` |
+
+```json
+{
+  "event": "plan_created",
+  "topics": ["plan_created", "1"],
+  "data": {
+    "merchant": "<merchant-address>",
+    "token": "<token-contract-address>",
+    "amount": "10000000",
+    "period": "2592000"
+  }
+}
+```
