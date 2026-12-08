@@ -262,62 +262,17 @@ impl SubscriptionManager {
             return Err(Error::ContractPaused);
         }
         subscriber.require_auth();
-        let plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
-        if !plan.active {
-            return Err(Error::PlanInactive);
-        }
-        if storage::get_active_subscription(&env, &subscriber, plan_id).is_some() {
-            return Err(Error::DuplicateActiveSubscription);
-        }
-        let active_subs = storage::active_subs(&env, plan_id);
-        if let Some(max) = plan.max_subscribers {
-            if active_subs >= max {
-                return Err(Error::PlanFull);
-            }
-        }
-
-        // The first charge date is computed before any transfer, so a
-        // schedule that would overflow moves no funds.
-        let now = env.ledger().timestamp();
-        let (next_charge, charges) = if plan.trial_period == 0 {
-            let next_charge = now
-                .checked_add(plan.period)
-                .ok_or(Error::ScheduleOverflow)?;
-            token::TokenClient::new(&env, &plan.token).transfer(
-                &subscriber,
-                &plan.merchant,
-                &plan.amount,
-            );
-            (next_charge, 1)
-        } else {
-            let trial_end = now
-                .checked_add(plan.trial_period)
-                .ok_or(Error::ScheduleOverflow)?;
-            (trial_end, 0)
-        };
-
-        storage::extend_instance(&env);
-        let sub_id = storage::next_sub_id(&env);
-        let sub = Subscription {
-            plan_id,
-            subscriber: subscriber.clone(),
-            next_charge,
-            charges,
-            status: SubscriptionStatus::Active,
-        };
-        storage::set_sub(&env, sub_id, &sub);
-        storage::add_subscription_of(&env, &sub.subscriber, sub_id);
-        storage::set_active_subscription(&env, &sub.subscriber, plan_id, sub_id);
-        storage::set_active_subs(&env, plan_id, active_subs.saturating_add(1));
-
-        events::Subscribed {
-            sub_id,
-            plan_id,
+        let (plan, active_subs) = subscription_plan(&env, &subscriber, plan_id)?;
+        let (next_charge, charges) = subscription_schedule(&env, &plan)?;
+        create_subscription(
+            &env,
             subscriber,
             plan_id,
             &plan,
             active_subs,
-        ))
+            next_charge,
+            charges,
+        )
     }
 
     /// Subscribe and grant this contract the allowance for future charges in
@@ -338,7 +293,8 @@ impl SubscriptionManager {
             return Err(Error::ContractPaused);
         }
         subscriber.require_auth();
-        let (plan, active_subs) = subscription_plan(&env, plan_id)?;
+        let (plan, active_subs) = subscription_plan(&env, &subscriber, plan_id)?;
+        let (next_charge, charges) = subscription_schedule(&env, &plan)?;
 
         token::TokenClient::new(&env, &plan.token).approve(
             &subscriber,
@@ -347,13 +303,15 @@ impl SubscriptionManager {
             &live_until_ledger,
         );
 
-        Ok(create_subscription(
+        create_subscription(
             &env,
             subscriber,
             plan_id,
             &plan,
             active_subs,
-        ))
+            next_charge,
+            charges,
+        )
     }
 
     /// Cancel a subscription. Requires the subscriber's authorization.
@@ -542,10 +500,17 @@ impl SubscriptionManager {
 
 /// Load a plan and enforce all checks that must happen before a subscription
 /// may move funds or write state.
-fn subscription_plan(env: &Env, plan_id: u64) -> Result<(Plan, u32), Error> {
+fn subscription_plan(
+    env: &Env,
+    subscriber: &Address,
+    plan_id: u64,
+) -> Result<(Plan, u32), Error> {
     let plan = storage::get_plan(env, plan_id).ok_or(Error::PlanNotFound)?;
     if !plan.active {
         return Err(Error::PlanInactive);
+    }
+    if storage::get_active_subscription(env, subscriber, plan_id).is_some() {
+        return Err(Error::DuplicateActiveSubscription);
     }
     let active_subs = storage::active_subs(env, plan_id);
     if let Some(max) = plan.max_subscribers {
@@ -556,26 +521,42 @@ fn subscription_plan(env: &Env, plan_id: u64) -> Result<(Plan, u32), Error> {
     Ok((plan, active_subs))
 }
 
+/// Compute scheduling before any token operation so overflow does not move
+/// funds or change an allowance.
+fn subscription_schedule(env: &Env, plan: &Plan) -> Result<(u64, u32), Error> {
+    let now = env.ledger().timestamp();
+    if plan.trial_period == 0 {
+        Ok((
+            now.checked_add(plan.period).ok_or(Error::ScheduleOverflow)?,
+            1,
+        ))
+    } else {
+        Ok((
+            now.checked_add(plan.trial_period)
+                .ok_or(Error::ScheduleOverflow)?,
+            0,
+        ))
+    }
+}
+
 /// Collect the first payment when applicable, then create the subscription.
-/// Callers must authenticate the subscriber and validate the plan first.
+/// Callers must authenticate the subscriber and validate the plan and schedule.
 fn create_subscription(
     env: &Env,
     subscriber: Address,
     plan_id: u64,
     plan: &Plan,
     active_subs: u32,
-) -> u64 {
-    let now = env.ledger().timestamp();
-    let (next_charge, charges) = if plan.trial_period == 0 {
+    next_charge: u64,
+    charges: u32,
+) -> Result<u64, Error> {
+    if plan.trial_period == 0 {
         token::TokenClient::new(env, &plan.token).transfer(
             &subscriber,
             &plan.merchant,
             &plan.amount,
         );
-        (now.saturating_add(plan.period), 1)
-    } else {
-        (now.saturating_add(plan.trial_period), 0)
-    };
+    }
 
     storage::extend_instance(env);
     let sub_id = storage::next_sub_id(env);
@@ -588,6 +569,7 @@ fn create_subscription(
     };
     storage::set_sub(env, sub_id, &sub);
     storage::add_subscription_of(env, &sub.subscriber, sub_id);
+    storage::set_active_subscription(env, &sub.subscriber, plan_id, sub_id);
     storage::set_active_subs(env, plan_id, active_subs.saturating_add(1));
 
     events::Subscribed {
@@ -596,5 +578,5 @@ fn create_subscription(
         subscriber,
     }
     .publish(env);
-    sub_id
+    Ok(sub_id)
 }
