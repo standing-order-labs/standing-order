@@ -9,7 +9,7 @@
 Stellar has fast, cheap stablecoin payments, but no standard way to say *"charge me 10 USDC every month until I cancel."*
 Standing Order is an open-source Soroban contract that fills that gap: merchants publish plans, subscribers opt in once, and anyone can trigger each due payment. Funds move straight from subscriber to merchant, and the contract never holds a balance.
 
-> **Status:** `v0.1.0` is a working base, not production software. It has **not been audited**. Do not use it with real funds.
+> **Status:** `v0.2.0` is a hardened testnet release, not production software. It has **not been audited**. Do not use it with real funds.
 
 **Live on testnet:** contract `CC35ZGUDYXYVX3JLP4WK5SS4WTTY45ZLI6V53YY7DFOTJACCK5BTN56D` (details in [`docs/deployments/testnet.md`](docs/deployments/testnet.md)).
 
@@ -26,7 +26,7 @@ Standing Order is an open-source Soroban contract that fills that gap: merchants
 - **Permissionless `charge`**: anyone (a keeper bot, the merchant, the subscriber) can trigger a due payment. Destination, amount and timing are fixed by the plan, so the caller cannot change them.
 - **First period paid on `subscribe`**, so merchants are paid immediately and the subscriber's balance is verified up front. A merchant can opt a plan into a free trial instead, which defers the first payment to the end of the trial.
 - **Missed periods are skipped, never back-billed**, to avoid surprise multi-month charges after keeper downtime.
-- **No admin keys and no upgrade path in v0.1**, by design.
+- **No upgrade path in v0.2**, by design. A two-step admin role is limited to initial setup, token allow-list management, and emergency pause/unpause controls.
 
 ## Related work
 
@@ -53,14 +53,34 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 
 | Function          | Caller     | Description                                                       |
 | ----------------- | ---------- | ----------------------------------------------------------------- |
-| `create_plan`     | merchant   | Publish a plan (token, amount, period). Returns `plan_id`.        |
-| `set_trial_period` | merchant  | Give new subscribers a free trial (seconds); `0` removes it.      |
-| `deactivate_plan` | merchant   | Stop new subscriptions and further charges on a plan.             |
-| `subscribe`       | subscriber | Enrol in a plan; first period is paid immediately.                |
-| `cancel`          | subscriber | Cancel a subscription.                                            |
-| `set_max_subscribers` | merchant | Cap active subscriptions on a plan (`None` = no cap, the default). |
-| `charge`          | anyone     | Pull the next payment once due. Missed periods are skipped.       |
-| `get_plan` / `get_subscription` / `is_due` / `plan_count` / `subscription_count` / `list_plans` / `version` | anyone | Read-only views. `list_plans(merchant, start, limit)` pages through a merchant's plan ids. |
+| `init_admin` | initial admin | Set the contract admin once. |
+| `nominate_admin` | current admin | Nominate a new admin in a two-step transfer. |
+| `accept_admin` | pending admin | Accept a pending admin nomination and clear the pending role. |
+| `pause` | current admin | Pause plan creation, subscriptions, and charges. |
+| `unpause` | current admin | Resume plan creation, subscriptions, and charges. |
+| `allow_token` | current admin | Add a SEP-41 token to the deployment allow-list. |
+| `disallow_token` | current admin | Remove a token from the allow-list; existing plans are unaffected. |
+| `create_plan` | merchant | Publish a plan (token, amount, period). Requires an allowed token and returns `plan_id`. |
+| `set_max_subscribers` | merchant | Set or remove a plan's active-subscription cap. |
+| `deactivate_plan` | merchant | Stop new subscriptions and further charges on a plan. |
+| `set_trial_period` | merchant | Set or remove the free-trial period for new subscribers. |
+| `subscribe` | subscriber | Enroll in a plan; pay the first period or start a free trial. Returns `sub_id`. |
+| `cancel` | subscriber | Cancel an active subscription. |
+| `charge` | anyone | Pull the next payment once due. Missed periods are skipped. |
+| `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
+| `get_plan` | anyone | Read a plan by `plan_id`. |
+| `get_subscription` | anyone | Read a subscription by `sub_id`. |
+| `plan_count` | anyone | Return the number of plans created. |
+| `subscription_count` | anyone | Return the number of subscriptions created. |
+| `active_subscriber_count` | anyone | Return the active-subscriber count for a plan. |
+| `list_subscriptions` | anyone | Page subscription ids for a subscriber in creation order. |
+| `list_plans` | anyone | Page plan ids for a merchant in creation order. |
+| `is_due` | anyone | Check whether a subscription passes the time and status checks for `charge`. |
+| `get_admin` | anyone | Read the current admin, if initialized. |
+| `get_pending_admin` | anyone | Read the pending admin nomination, if present. |
+| `is_paused` | anyone | Return whether the contract is paused. |
+| `is_token_allowed` | anyone | Check whether a token is on the allow-list. |
+| `version` | anyone | Return the contract ABI version. |
 
 Errors are listed in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
 

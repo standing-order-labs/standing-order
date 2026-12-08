@@ -11,11 +11,11 @@ Dates are intentionally omitted; milestones are ordered by priority. Each item m
 
 ## v0.2 - Hardening
 
-- [ ] Property/fuzz tests for the scheduling math
+- [x] Property/fuzz tests for the scheduling math
 - [ ] Event assertions in tests
-- [ ] Restore/extend-TTL helper for archived entries
-- [ ] Pause switch and admin role (two-step transfer)
-- [ ] Per-plan subscriber cap and token allow-list
+- [x] Restore/extend-TTL helper for archived entries
+- [x] Pause switch and admin role (two-step transfer)
+- [x] Per-plan subscriber cap and token allow-list
 - [ ] Gas/resource benchmarks tracked in CI
 
 ## v0.3 - Tooling
@@ -27,7 +27,7 @@ Dates are intentionally omitted; milestones are ordered by priority. Each item m
 
 ## v0.4 - Features
 
-- [ ] Free trials and first-period discounts
+- [x] Free trials
 - [ ] Plan price updates with subscriber consent
 - [ ] Optional protocol fee configuration
 - [ ] Batch `charge_many` for keepers

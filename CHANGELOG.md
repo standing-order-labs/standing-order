@@ -4,13 +4,21 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
-### Fixed
-- Schedule arithmetic in `subscribe` and `charge` is checked instead of saturating. A next charge date or trial end past `u64::MAX` now returns the new `ScheduleOverflow` error (code 19) before any funds move; before, a subscription stuck at `u64::MAX` could be charged repeatedly.
+No changes yet.
+
+## [0.2.0] - 2026-12-08
 
 ### Added
-- Token allow-list: `allow_token`, `disallow_token` and `is_token_allowed`, managed by the admin. `create_plan` rejects tokens that are not listed with `TokenNotAllowed`. The list starts empty, so a new deployment needs `init_admin` and `allow_token` before the first plan.
-- Tests with a hostile token that re-enters `charge` from `transfer_from`, showing a subscription is charged at most once per period; documented under Re-entrancy in `docs/ARCHITECTURE.md`.
-- Property tests for the schedule (`next_charge` only moves forward and never wraps), run with 10,000 cases in CI.
+- Admin role and emergency controls: two-step admin transfer, pause/unpause, and admin-authorized token allow-list management (`#38`, `#50`).
+- Per-plan subscriber caps and active-subscriber counting, plus paginated merchant and subscriber indexes (`#44`, `#45`, `#36`).
+- Free-trial support for plans, including trial schedules and existing-subscription behavior (`#43`).
+- Permissionless subscription TTL extension with `bump_subscription` (`#37`).
+- A TypeScript keeper bot scaffold and event-driven subscription discovery with a durable cursor for restarts and missed events (`#33`, `#59`).
+- Docker and scheduled-run guidance for the keeper, plus allowance revocation and contributor workflow guides (`#47`, `#46`, `#55`).
+- Contract event schema documentation for indexer authors (`#57`).
+- `Property/fuzz tests` for schedule arithmetic, including overflow and 10,000-case coverage; the schedule now returns `ScheduleOverflow` (code 19) before any transfer (`#49`).
+- Hostile-token re-entrancy tests proving a subscription is charged at most once per period (`#48`).
+- Additional isolation and balance-validation coverage for subscriptions across merchants and subscribers (`#34`, `#35`).
 
 ## [0.1.0] - 2026-10-09
 

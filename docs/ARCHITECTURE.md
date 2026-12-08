@@ -4,9 +4,9 @@
 
 1. Make recurring payments a reusable Soroban primitive for any SEP-41 token.
 2. Keep custody with the subscriber: the contract never holds funds.
-3. Stay small and auditable: one contract, no admin keys, no upgrade path in v0.1.
+3. Stay small and auditable: one contract, a narrowly scoped admin role, and no upgrade path in v0.2.
 
-## Non-goals (v0.1)
+## Non-goals (v0.2)
 
 Fiat on/off-ramps, invoicing, proration, first-period discounts, usage-based billing, off-chain notifications. See the [roadmap](ROADMAP.md).
 
@@ -103,11 +103,26 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `allow_token`     | current admin             | Adds a token to the allow-list; `TokenAlreadyAllowed` if listed |
 | `disallow_token`  | current admin             | Removes a token; `TokenNotAllowed` if not listed               |
 | `create_plan`     | merchant                  | Reverts with `ContractPaused` while paused and `TokenNotAllowed` for unlisted tokens |
+| `set_max_subscribers` | plan's merchant      | Requires the plan to be active; remains allowed while paused |
 | `deactivate_plan` | plan's merchant           | Remains allowed while paused                                   |
+| `set_trial_period` | plan's merchant          | Requires the plan to be active; remains allowed while paused |
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
 | `charge`            | none (permissionless)     | Reverts with `ContractPaused` while paused                                                       |
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
+| `get_plan` | none (read-only) | Returns `PlanNotFound` for an unknown id |
+| `get_subscription` | none (read-only) | Returns `SubscriptionNotFound` for an unknown id |
+| `plan_count` | none (read-only) | Returns the last issued plan id / number of plans created |
+| `subscription_count` | none (read-only) | Returns the last issued subscription id / number of subscriptions created |
+| `active_subscriber_count` | none (read-only) | Returns `0` for unknown plans and cancelled/removed subscriptions |
+| `list_subscriptions` | none (read-only) | Pages a subscriber's subscription ids; returns an empty vector for an invalid page |
+| `list_plans` | none (read-only) | Pages a merchant's plan ids; returns an empty vector for an invalid page |
+| `is_due` | none (read-only) | Never authorizes a payment; returns `false` for paused, missing, cancelled, inactive, or not-yet-due subscriptions |
+| `get_admin` | none (read-only) | Returns the current admin or `None` |
+| `get_pending_admin` | none (read-only) | Returns the nominated admin or `None` |
+| `is_paused` | none (read-only) | Returns the pause state |
+| `is_token_allowed` | none (read-only) | Returns whether a token is allow-listed |
+| `version` | none (read-only) | Returns the contract version |
 
 `charge` is safe to leave open because the destination, amount and timing are fixed by the plan and the schedule, not by the caller. Admin control is intentionally narrow: an admin can only transfer the role in two steps (`nominate_admin` then `accept_admin`) or toggle the pause switch, and cannot custody funds, alter plans, or block `cancel`.
 
