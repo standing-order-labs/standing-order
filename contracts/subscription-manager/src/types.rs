@@ -56,4 +56,6 @@ pub enum DataKey {
     Paused,
     AllowedToken(Address),
     SubscriptionsOf(Address),
+    /// Active subscription id for one subscriber and plan. Removed on cancellation.
+    ActiveSubscription(Address, u64),
 }
