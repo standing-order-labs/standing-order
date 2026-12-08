@@ -689,6 +689,20 @@ fn cancel_twice_fails() {
     );
 }
 
+#[test]
+fn cancel_allows_resubscribing_to_the_same_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let first_sub = c.client.subscribe(&c.subscriber, &plan_id);
+
+    c.client.cancel(&first_sub);
+    let second_sub = c.client.subscribe(&c.subscriber, &plan_id);
+
+    assert_ne!(first_sub, second_sub);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+}
+
 // ------------------------------------------------------------ subscriber cap
 
 /// A funded subscriber who has approved the contract.
