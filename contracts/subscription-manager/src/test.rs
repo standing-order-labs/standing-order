@@ -202,6 +202,33 @@ fn subscribe_allows_the_same_subscriber_on_different_plans() {
 }
 
 #[test]
+fn subscribe_with_approval_pays_and_grants_future_allowance_under_one_auth() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let subscriber = Address::generate(c.env);
+    let allowance = PRICE * 2;
+    c.token_admin.mint(&subscriber, &(PRICE * 3));
+
+    let sub_id = c.client.subscribe_with_approval(
+        &subscriber,
+        &plan_id,
+        &allowance,
+        &APPROVE_UNTIL,
+    );
+
+    assert_eq!(sub_id, 1);
+    assert_eq!(c.token.balance(&subscriber), PRICE * 2);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    assert_eq!(c.token.allowance(&subscriber, &c.contract_id), allowance);
+
+    // The manager call and both token calls share one subscriber authorization.
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, subscriber);
+}
+
+#[test]
 fn subscribe_unknown_plan_fails() {
     let env = Env::default();
     let c = setup(&env);
