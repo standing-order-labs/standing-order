@@ -127,3 +127,24 @@ Emitted by `cancel` after the subscription status changes to `Cancelled`.
   "data": {}
 }
 ```
+
+## `TrialPeriodSet`
+
+Emitted by `set_trial_period` after the trial setting is stored. It affects
+new subscriptions only.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `trial_period_set` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | `trial_period` | `u64` |
+
+```json
+{
+  "event": "trial_period_set",
+  "topics": ["trial_period_set", "1"],
+  "data": {
+    "trial_period": "604800"
+  }
+}
+```
