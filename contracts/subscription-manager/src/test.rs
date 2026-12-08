@@ -288,6 +288,31 @@ fn subscribe_fails_when_subscriber_balance_is_insufficient() {
     assert_eq!(c.token.balance(&c.contract_id), 0);
 }
 
+#[test]
+fn subscribe_with_approval_reverts_approval_and_subscription_when_first_payment_fails() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let subscriber = Address::generate(c.env);
+    let initial_balance = PRICE - 1;
+    c.token_admin.mint(&subscriber, &initial_balance);
+
+    let result = c.client.try_subscribe_with_approval(
+        &subscriber,
+        &plan_id,
+        &PRICE,
+        &APPROVE_UNTIL,
+    );
+    assert!(result.is_err());
+
+    // The failed transaction rolls back the approval as well as all contract state.
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.token.allowance(&subscriber, &c.contract_id), 0);
+    assert_eq!(c.token.balance(&subscriber), initial_balance);
+    assert_eq!(c.token.balance(&c.merchant), 0);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+}
+
 // ---------------------------------------------------------------- charging
 
 #[test]
