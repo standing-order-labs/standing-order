@@ -43,6 +43,17 @@ pub struct Subscription {
     pub status: SubscriptionStatus,
 }
 
+/// Outcome for one id submitted to `charge_many`.
+///
+/// `error` is `None` when the charge completed. Otherwise it contains the
+/// numeric value of [`crate::Error`] that caused this item to be skipped.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChargeManyResult {
+    pub sub_id: u64,
+    pub error: Option<u32>,
+}
+
 #[contracttype]
 pub enum DataKey {
     PlanCount,
