@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node --env-file=.env dist/index.js",
     "once": "node --env-file=.env dist/index.js --once",
-    "dev": "tsx --env-file=.env src/index.ts"
+    "dev": "tsx --env-file=.env src/index.ts",
+    "test": "node --test --import tsx src/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
