@@ -62,3 +62,25 @@ Emitted by `deactivate_plan` after the plan's `active` flag is set to
   "data": {}
 }
 ```
+
+## `Subscribed`
+
+Emitted by `subscribe` after the first payment succeeds, or by a successful
+free-trial enrollment.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `subscribed` | `Symbol` |
+| Topic 1 | `sub_id` | `u64` |
+| Topic 2 | `plan_id` | `u64` |
+| Data | `subscriber` | `Address` |
+
+```json
+{
+  "event": "subscribed",
+  "topics": ["subscribed", "1", "1"],
+  "data": {
+    "subscriber": "<subscriber-address>"
+  }
+}
+```
