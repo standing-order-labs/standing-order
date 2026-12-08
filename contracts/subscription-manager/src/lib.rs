@@ -320,6 +320,42 @@ impl SubscriptionManager {
         ))
     }
 
+    /// Subscribe and grant this contract the allowance for future charges in
+    /// one subscriber authorization tree. The first period is still paid
+    /// directly to the merchant (unless the plan has a free trial).
+    ///
+    /// `allowance` is the total token amount this contract may later pull via
+    /// `charge`; it is not an unlimited approval. `live_until_ledger` is the
+    /// token allowance expiration ledger.
+    pub fn subscribe_with_approval(
+        env: Env,
+        subscriber: Address,
+        plan_id: u64,
+        allowance: i128,
+        live_until_ledger: u32,
+    ) -> Result<u64, Error> {
+        if storage::is_paused(&env) {
+            return Err(Error::ContractPaused);
+        }
+        subscriber.require_auth();
+        let (plan, active_subs) = subscription_plan(&env, plan_id)?;
+
+        token::TokenClient::new(&env, &plan.token).approve(
+            &subscriber,
+            &env.current_contract_address(),
+            &allowance,
+            &live_until_ledger,
+        );
+
+        Ok(create_subscription(
+            &env,
+            subscriber,
+            plan_id,
+            &plan,
+            active_subs,
+        ))
+    }
+
     /// Cancel a subscription. Requires the subscriber's authorization.
     /// Subscribers should also revoke their token allowance.
     pub fn cancel(env: Env, sub_id: u64) -> Result<(), Error> {
