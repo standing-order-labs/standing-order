@@ -8,7 +8,7 @@ use soroban_sdk::{
 
 use crate::{
     ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient, SubscriptionStatus,
-    MIN_PERIOD_SECS,
+    MAX_CHARGE_MANY, MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
@@ -387,6 +387,28 @@ fn charge_many_continues_after_not_due_failing_and_unknown_items() {
     assert_eq!(c.client.get_subscription(&failing).charges, 1);
     assert_eq!(c.token.balance(&failing_subscriber), PRICE);
     assert_eq!(c.token.balance(&c.merchant), PRICE * 4);
+}
+
+#[test]
+fn charge_many_rejects_oversized_batches_without_processing_any_item() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let due = c.client.subscribe(&c.subscriber, &plan_id);
+    advance(c.env, PERIOD);
+
+    let mut ids = Vec::new(c.env);
+    ids.push_back(due);
+    for _ in 0..MAX_CHARGE_MANY {
+        ids.push_back(99);
+    }
+
+    assert_eq!(
+        c.client.try_charge_many(&ids),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_eq!(c.client.get_subscription(&due).charges, 1);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
 }
 
 #[test]
