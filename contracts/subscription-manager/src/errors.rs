@@ -45,4 +45,6 @@ pub enum Error {
     /// The next charge date would be past the largest representable ledger
     /// timestamp, so the schedule cannot advance. No funds move.
     ScheduleOverflow = 19,
+    /// The subscriber already has an active subscription to this plan.
+    DuplicateActiveSubscription = 20,
 }
