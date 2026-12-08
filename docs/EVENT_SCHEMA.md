@@ -43,3 +43,22 @@ Emitted by `create_plan` after the plan is stored.
   }
 }
 ```
+
+## `PlanDeactivated`
+
+Emitted by `deactivate_plan` after the plan's `active` flag is set to
+`false`.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `plan_deactivated` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | none | empty map |
+
+```json
+{
+  "event": "plan_deactivated",
+  "topics": ["plan_deactivated", "1"],
+  "data": {}
+}
+```
