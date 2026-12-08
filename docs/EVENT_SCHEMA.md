@@ -148,3 +148,21 @@ new subscriptions only.
   }
 }
 ```
+
+## `TokenAllowed`
+
+Emitted by `allow_token` after a SEP-41 token is added to the plan allow-list.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `token_allowed` | `Symbol` |
+| Topic 1 | `token` | `Address` |
+| Data | none | empty map |
+
+```json
+{
+  "event": "token_allowed",
+  "topics": ["token_allowed", "<token-contract-address>"],
+  "data": {}
+}
+```
