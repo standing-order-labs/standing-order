@@ -314,9 +314,10 @@ impl SubscriptionManager {
             sub_id,
             plan_id,
             subscriber,
-        }
-        .publish(&env);
-        Ok(sub_id)
+            plan_id,
+            &plan,
+            active_subs,
+        ))
     }
 
     /// Cancel a subscription. Requires the subscriber's authorization.
@@ -501,4 +502,63 @@ impl SubscriptionManager {
     pub fn version(_env: Env) -> u32 {
         2
     }
+}
+
+/// Load a plan and enforce all checks that must happen before a subscription
+/// may move funds or write state.
+fn subscription_plan(env: &Env, plan_id: u64) -> Result<(Plan, u32), Error> {
+    let plan = storage::get_plan(env, plan_id).ok_or(Error::PlanNotFound)?;
+    if !plan.active {
+        return Err(Error::PlanInactive);
+    }
+    let active_subs = storage::active_subs(env, plan_id);
+    if let Some(max) = plan.max_subscribers {
+        if active_subs >= max {
+            return Err(Error::PlanFull);
+        }
+    }
+    Ok((plan, active_subs))
+}
+
+/// Collect the first payment when applicable, then create the subscription.
+/// Callers must authenticate the subscriber and validate the plan first.
+fn create_subscription(
+    env: &Env,
+    subscriber: Address,
+    plan_id: u64,
+    plan: &Plan,
+    active_subs: u32,
+) -> u64 {
+    let now = env.ledger().timestamp();
+    let (next_charge, charges) = if plan.trial_period == 0 {
+        token::TokenClient::new(env, &plan.token).transfer(
+            &subscriber,
+            &plan.merchant,
+            &plan.amount,
+        );
+        (now.saturating_add(plan.period), 1)
+    } else {
+        (now.saturating_add(plan.trial_period), 0)
+    };
+
+    storage::extend_instance(env);
+    let sub_id = storage::next_sub_id(env);
+    let sub = Subscription {
+        plan_id,
+        subscriber: subscriber.clone(),
+        next_charge,
+        charges,
+        status: SubscriptionStatus::Active,
+    };
+    storage::set_sub(env, sub_id, &sub);
+    storage::add_subscription_of(env, &sub.subscriber, sub_id);
+    storage::set_active_subs(env, plan_id, active_subs.saturating_add(1));
+
+    events::Subscribed {
+        sub_id,
+        plan_id,
+        subscriber,
+    }
+    .publish(env);
+    sub_id
 }
