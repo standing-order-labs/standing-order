@@ -69,8 +69,7 @@ function decodeTopics(raw: xdr.ScVal[]): string[] {
 }
 
 function toKeeperEvent(
-  txHash: string,
-  eventIndex: number,
+  eventId: string,
   ledger: number,
   topics: xdr.ScVal[],
 ): KeeperEvent | null {
@@ -80,7 +79,7 @@ function toKeeperEvent(
     return null;
   }
   const ev: KeeperEvent = {
-    id: `${txHash}:${eventIndex}`,
+    id: eventId,
     ledger,
     name,
     topics: decoded,
@@ -197,23 +196,17 @@ export class StellarChain implements KeeperChain {
     const out: KeeperEvent[] = [];
     let cursor: string | undefined;
     let latest = toLedger;
-    // Paginate until the RPC stops returning a cursor.
+    // Paginate until the RPC stops returning a cursor. getEvents accepts
+    // either { startLedger, endLedger } or { cursor } — never both — so the
+    // request is built conditionally.
     for (;;) {
-      const page = await this.server.getEvents({
-        startLedger: fromLedger,
-        endLedger: toLedger,
-        filters,
-        cursor,
-        limit: 200,
-      });
+      const req: rpc.Server.GetEventsRequest = cursor
+        ? { filters, cursor, limit: 200 }
+        : { filters, startLedger: fromLedger, endLedger: toLedger, limit: 200 };
+      const page = await this.server.getEvents(req);
       latest = page.latestLedger ?? latest;
       for (const raw of page.events) {
-        const ev = toKeeperEvent(
-          raw.txHash,
-          raw.eventIndex ?? 0,
-          raw.ledger,
-          raw.topic as xdr.ScVal[],
-        );
+        const ev = toKeeperEvent(raw.id, raw.ledger, raw.topic as xdr.ScVal[]);
         if (ev) out.push(ev);
       }
       if (!page.cursor || page.events.length === 0) break;
