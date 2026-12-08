@@ -331,6 +331,7 @@ impl SubscriptionManager {
         storage::extend_instance(&env);
         sub.status = SubscriptionStatus::Cancelled;
         storage::set_sub(&env, sub_id, &sub);
+        storage::clear_active_subscription(&env, &sub.subscriber, sub.plan_id);
         let active_subs = storage::active_subs(&env, sub.plan_id);
         storage::set_active_subs(&env, sub.plan_id, active_subs.saturating_sub(1));
         events::Cancelled { sub_id }.publish(&env);
