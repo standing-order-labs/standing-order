@@ -9,6 +9,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Added
 - Token allow-list: `allow_token`, `disallow_token` and `is_token_allowed`, managed by the admin. `create_plan` rejects tokens that are not listed with `TokenNotAllowed`. The list starts empty, so a new deployment needs `init_admin` and `allow_token` before the first plan.
+- Tests with a hostile token that re-enters `charge` from `transfer_from`, showing a subscription is charged at most once per period; documented under Re-entrancy in `docs/ARCHITECTURE.md`.
 - Property tests for the schedule (`next_charge` only moves forward and never wraps), run with 10,000 cases in CI.
 
 ## [0.1.0] - 2026-10-09
