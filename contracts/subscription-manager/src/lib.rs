@@ -22,7 +22,7 @@ mod types;
 mod test;
 
 pub use errors::Error;
-pub use types::{Plan, Subscription, SubscriptionStatus};
+pub use types::{ChargeManyResult, Plan, Subscription, SubscriptionStatus};
 
 use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 
@@ -44,6 +44,9 @@ pub(crate) fn next_charge_after(next_charge: u64, now: u64, period: u64) -> Opti
         _ => now.checked_add(period),
     }
 }
+
+/// Maximum number of subscription ids accepted by one `charge_many` call.
+pub const MAX_CHARGE_MANY: u32 = 25;
 
 #[contract]
 pub struct SubscriptionManager;
