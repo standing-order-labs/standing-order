@@ -105,7 +105,11 @@ Short version: v0.1 base contract, v0.2 hardening and fuzzing, v0.3 TypeScript S
 
 ## Contributing
 
-Contributions are welcome. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) and the open issues labeled `good first issue`. A curated backlog lives in [`docs/ISSUES_BACKLOG.md`](docs/ISSUES_BACKLOG.md). Please report security issues privately as described in [`SECURITY.md`](SECURITY.md).
+Contributions are welcome. New contributors should begin with the
+[contributor workflow guide](docs/CONTRIBUTING_GUIDE.md), then read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) before claiming an issue. A curated
+backlog lives in [`docs/ISSUES_BACKLOG.md`](docs/ISSUES_BACKLOG.md). Please
+report security issues privately as described in [`SECURITY.md`](SECURITY.md).
 
 ## License
 
