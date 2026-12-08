@@ -187,6 +187,21 @@ fn subscribe_rejects_a_second_active_subscription_to_the_same_plan() {
 }
 
 #[test]
+fn subscribe_allows_the_same_subscriber_on_different_plans() {
+    let env = Env::default();
+    let c = setup(&env);
+    let first_plan = new_plan(&c);
+    let second_plan = new_plan(&c);
+
+    let first_sub = c.client.subscribe(&c.subscriber, &first_plan);
+    let second_sub = c.client.subscribe(&c.subscriber, &second_plan);
+
+    assert_ne!(first_sub, second_sub);
+    assert_eq!(c.client.active_subscriber_count(&first_plan), 1);
+    assert_eq!(c.client.active_subscriber_count(&second_plan), 1);
+}
+
+#[test]
 fn subscribe_unknown_plan_fails() {
     let env = Env::default();
     let c = setup(&env);
