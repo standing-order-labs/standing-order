@@ -166,3 +166,22 @@ Emitted by `allow_token` after a SEP-41 token is added to the plan allow-list.
   "data": {}
 }
 ```
+
+## `TokenDisallowed`
+
+Emitted by `disallow_token` after a token is removed from the plan allow-list.
+Existing plans and subscriptions that use the token are unaffected.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `token_disallowed` | `Symbol` |
+| Topic 1 | `token` | `Address` |
+| Data | none | empty map |
+
+```json
+{
+  "event": "token_disallowed",
+  "topics": ["token_disallowed", "<token-contract-address>"],
+  "data": {}
+}
+```
