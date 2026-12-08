@@ -185,3 +185,27 @@ Existing plans and subscriptions that use the token are unaffected.
   "data": {}
 }
 ```
+
+## `MaxSubscribersSet`
+
+Emitted by `set_max_subscribers` after a plan's active-subscriber cap changes.
+When the cap is removed, `max_subscribers` is `None` and is omitted from the
+default sparse event data map.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `max_subscribers_set` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | `max_subscribers` | `Option<u32>` |
+
+```json
+{
+  "event": "max_subscribers_set",
+  "topics": ["max_subscribers_set", "1"],
+  "data": {
+    "max_subscribers": 250
+  }
+}
+```
+
+When the cap is removed, the data projection is `{}`.
