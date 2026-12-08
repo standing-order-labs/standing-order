@@ -7,7 +7,8 @@ use soroban_sdk::{
 };
 
 use crate::{
-    Error, SubscriptionManager, SubscriptionManagerClient, SubscriptionStatus, MIN_PERIOD_SECS,
+    ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient, SubscriptionStatus,
+    MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
@@ -320,6 +321,72 @@ fn charge_fails_without_allowance_and_leaves_state_untouched() {
     assert_eq!(sub.charges, 1);
     assert_eq!(sub.next_charge, START + PERIOD);
     assert_eq!(c.token.balance(&lazy), PRICE);
+}
+
+#[test]
+fn charge_many_continues_after_not_due_failing_and_unknown_items() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let due = c.client.subscribe(&c.subscriber, &plan_id);
+
+    // This subscriber has enough balance for the first direct payment, but no
+    // allowance for a later pull.
+    let failing_subscriber = Address::generate(c.env);
+    c.token_admin.mint(&failing_subscriber, &(PRICE * 2));
+    let failing = c.client.subscribe(&failing_subscriber, &plan_id);
+
+    advance(c.env, PERIOD);
+
+    // Created after the time advance, so it must remain not due in the batch.
+    let not_due_subscriber = funded_subscriber(&c);
+    let not_due = c.client.subscribe(&not_due_subscriber, &plan_id);
+    let missing = 99;
+
+    let mut ids = Vec::new(c.env);
+    ids.push_back(due);
+    ids.push_back(not_due);
+    ids.push_back(failing);
+    ids.push_back(missing);
+    let results = c.client.charge_many(&ids);
+
+    assert_eq!(results.len(), 4);
+    assert_eq!(
+        results.get(0),
+        Some(ChargeManyResult {
+            sub_id: due,
+            error: None,
+        })
+    );
+    assert_eq!(
+        results.get(1),
+        Some(ChargeManyResult {
+            sub_id: not_due,
+            error: Some(Error::NotDue as u32),
+        })
+    );
+    assert_eq!(
+        results.get(2),
+        Some(ChargeManyResult {
+            sub_id: failing,
+            error: Some(Error::PaymentFailed as u32),
+        })
+    );
+    assert_eq!(
+        results.get(3),
+        Some(ChargeManyResult {
+            sub_id: missing,
+            error: Some(Error::SubscriptionNotFound as u32),
+        })
+    );
+
+    // Only the due item advanced and moved its recurring payment.
+    assert_eq!(c.client.get_subscription(&due).charges, 2);
+    assert_eq!(c.client.get_subscription(&not_due).charges, 1);
+    assert_eq!(c.client.get_subscription(&failing).charges, 1);
+    assert_eq!(c.token.balance(&failing_subscriber), PRICE);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 4);
 }
 
 #[test]
