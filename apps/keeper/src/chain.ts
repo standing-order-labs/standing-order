@@ -11,11 +11,92 @@ import {
 import type { Config } from "./config.js";
 import { sleep } from "./util.js";
 
+/** Contract events the keeper cares about, as emitted by subscription-manager. */
+export type KeeperEventName =
+  | "subscribed"
+  | "cancelled"
+  | "plan_deactivated"
+  | "charged";
+
+/** A normalized, indexer-facing view of a contract event. */
+export interface KeeperEvent {
+  /** Stable dedupe key: `${txHash}:${eventIndex}`. */
+  id: string;
+  /** Ledger that included the event. */
+  ledger: number;
+  /** Fixed lower-snake-case event name (topic 0). */
+  name: KeeperEventName;
+  /** Subscription id, present for subscribed/cancelled/charged. */
+  subId?: bigint;
+  /** Plan id, present for subscribed/plan_deactivated. */
+  planId?: bigint;
+  /** Raw topics as strings (already decoded), for logging/recovery. */
+  topics: string[];
+}
+
+export interface EventPage {
+  events: KeeperEvent[];
+  /** Latest ledger known to the RPC at the time of the query. */
+  latestLedger: number;
+}
+
 /** The subset of chain access the keeper loop needs. Easy to fake in tests. */
 export interface KeeperChain {
-  subscriptionCount(): Promise<bigint>;
+  /** Latest ledger visible to the RPC (used to seed/cap the cursor). */
+  latestLedger(): Promise<number>;
+  /** Fetch contract events in `[fromLedger, toLedger]` for known topics. */
+  getEvents(fromLedger: number, toLedger: number): Promise<EventPage>;
   isDue(subId: bigint): Promise<boolean>;
   charge(subId: bigint): Promise<string>;
+}
+
+const EVENT_NAMES: KeeperEventName[] = [
+  "subscribed",
+  "cancelled",
+  "plan_deactivated",
+  "charged",
+];
+
+function decodeTopics(raw: xdr.ScVal[]): string[] {
+  return raw.map((t) => {
+    try {
+      const native = scValToNative(t);
+      return typeof native === "bigint" ? native.toString() : String(native);
+    } catch {
+      return "";
+    }
+  });
+}
+
+function toKeeperEvent(
+  txHash: string,
+  eventIndex: number,
+  ledger: number,
+  topics: xdr.ScVal[],
+): KeeperEvent | null {
+  const decoded = decodeTopics(topics);
+  const name = decoded[0] as KeeperEventName | undefined;
+  if (!name || !EVENT_NAMES.includes(name)) {
+    return null;
+  }
+  const ev: KeeperEvent = {
+    id: `${txHash}:${eventIndex}`,
+    ledger,
+    name,
+    topics: decoded,
+  };
+  if (name === "subscribed") {
+    // topics: ["subscribed", sub_id, plan_id]
+    if (decoded[1] !== undefined) ev.subId = BigInt(decoded[1]);
+    if (decoded[2] !== undefined) ev.planId = BigInt(decoded[2]);
+  } else if (name === "cancelled" || name === "charged") {
+    // topics: [name, sub_id]
+    if (decoded[1] !== undefined) ev.subId = BigInt(decoded[1]);
+  } else if (name === "plan_deactivated") {
+    // topics: ["plan_deactivated", plan_id]
+    if (decoded[1] !== undefined) ev.planId = BigInt(decoded[1]);
+  }
+  return ev;
 }
 
 export class StellarChain implements KeeperChain {
@@ -23,11 +104,13 @@ export class StellarChain implements KeeperChain {
   private readonly keypair: Keypair;
   private readonly contract: Contract;
   private readonly networkPassphrase: string;
+  private readonly contractId: string;
 
   constructor(cfg: Config) {
     this.server = new rpc.Server(cfg.rpcUrl, { allowHttp: cfg.rpcUrl.startsWith("http://") });
     this.keypair = Keypair.fromSecret(cfg.keeperSecret);
     this.contract = new Contract(cfg.contractId);
+    this.contractId = cfg.contractId;
     this.networkPassphrase = cfg.networkPassphrase;
   }
 
@@ -84,8 +167,66 @@ export class StellarChain implements KeeperChain {
     throw new Error(`transaction ${hash} was not confirmed in time`);
   }
 
-  async subscriptionCount(): Promise<bigint> {
-    return this.read<bigint>("subscription_count");
+  async latestLedger(): Promise<number> {
+    const res = await this.server.getLatestLedger();
+    return res.sequence;
+  }
+
+  async getEvents(fromLedger: number, toLedger: number): Promise<EventPage> {
+    if (toLedger < fromLedger) {
+      return { events: [], latestLedger: await this.latestLedger() };
+    }
+    const filters: rpc.Api.EventFilter[] = [
+      {
+        type: "contract",
+        contractIds: [this.contractId],
+        topics: [[nativeToScVal("subscribed", { type: "symbol" }).toXDR("base64")]],
+      },
+    ];
+    // Use separate filters per event name so we don't accidentally filter out
+    // events without a shared topic structure.
+    filters.length = 0;
+    for (const name of EVENT_NAMES) {
+      filters.push({
+        type: "contract",
+        contractIds: [this.contractId],
+        topics: [[nativeToScVal(name, { type: "symbol" }).toXDR("base64")]],
+      });
+    }
+
+    const out: KeeperEvent[] = [];
+    let cursor: string | undefined;
+    let latest = toLedger;
+    // Paginate until the RPC stops returning a cursor.
+    for (;;) {
+      const page = await this.server.getEvents({
+        startLedger: fromLedger,
+        endLedger: toLedger,
+        filters,
+        cursor,
+        limit: 200,
+      });
+      latest = page.latestLedger ?? latest;
+      for (const raw of page.events) {
+        const ev = toKeeperEvent(
+          raw.txHash,
+          raw.eventIndex ?? 0,
+          raw.ledger,
+          raw.topic as xdr.ScVal[],
+        );
+        if (ev) out.push(ev);
+      }
+      if (!page.cursor || page.events.length === 0) break;
+      cursor = page.cursor;
+    }
+    // Deduplicate within the page (in case pagination overlaps).
+    const seen = new Set<string>();
+    const deduped = out.filter((e) => {
+      if (seen.has(e.id)) return false;
+      seen.add(e.id);
+      return true;
+    });
+    return { events: deduped, latestLedger: latest };
   }
 
   async isDue(subId: bigint): Promise<boolean> {
