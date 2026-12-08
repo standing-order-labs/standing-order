@@ -47,4 +47,6 @@ pub enum Error {
     ScheduleOverflow = 19,
     /// The subscriber already has an active subscription to this plan.
     DuplicateActiveSubscription = 20,
+    /// The supplied batch exceeds the bounded `charge_many` size.
+    BatchTooLarge = 21,
 }
