@@ -174,6 +174,19 @@ fn subscribe_pays_first_period_immediately() {
 }
 
 #[test]
+fn subscribe_rejects_a_second_active_subscription_to_the_same_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.subscribe(&c.subscriber, &plan_id);
+
+    assert_eq!(
+        c.client.try_subscribe(&c.subscriber, &plan_id),
+        Err(Ok(Error::DuplicateActiveSubscription))
+    );
+}
+
+#[test]
 fn subscribe_unknown_plan_fails() {
     let env = Env::default();
     let c = setup(&env);
