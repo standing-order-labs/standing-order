@@ -84,3 +84,28 @@ free-trial enrollment.
   }
 }
 ```
+
+## `Charged`
+
+Emitted by `charge` after a due payment succeeds and the subscription schedule
+is advanced.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `charged` | `Symbol` |
+| Topic 1 | `sub_id` | `u64` |
+| Data | `amount` | `i128` |
+| Data | `charges` | `u32` |
+| Data | `next_charge` | `u64` |
+
+```json
+{
+  "event": "charged",
+  "topics": ["charged", "1"],
+  "data": {
+    "amount": "10000000",
+    "charges": 2,
+    "next_charge": "1702592000"
+  }
+}
+```
