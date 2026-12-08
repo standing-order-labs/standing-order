@@ -239,6 +239,27 @@ fn subscribe_unknown_plan_fails() {
 }
 
 #[test]
+fn subscribe_with_approval_rejects_unknown_plan_before_approving_or_writing_state() {
+    let env = Env::default();
+    let c = setup(&env);
+    let subscriber = Address::generate(c.env);
+    c.token_admin.mint(&subscriber, &PRICE);
+
+    assert_eq!(
+        c.client.try_subscribe_with_approval(
+            &subscriber,
+            &7,
+            &PRICE,
+            &APPROVE_UNTIL,
+        ),
+        Err(Ok(Error::PlanNotFound))
+    );
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.token.allowance(&subscriber, &c.contract_id), 0);
+    assert_eq!(c.token.balance(&subscriber), PRICE);
+}
+
+#[test]
 fn subscribe_fails_when_subscriber_balance_is_insufficient() {
     let env = Env::default();
     let c = setup(&env);
