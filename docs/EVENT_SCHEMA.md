@@ -109,3 +109,21 @@ is advanced.
   }
 }
 ```
+
+## `Cancelled`
+
+Emitted by `cancel` after the subscription status changes to `Cancelled`.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `cancelled` | `Symbol` |
+| Topic 1 | `sub_id` | `u64` |
+| Data | none | empty map |
+
+```json
+{
+  "event": "cancelled",
+  "topics": ["cancelled", "1"],
+  "data": {}
+}
+```
