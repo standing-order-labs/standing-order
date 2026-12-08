@@ -128,3 +128,64 @@ Known limits (good contributor issues): full scan every pass, no retry/backoff, 
 ## Security
 
 Never commit `.env`. The keeper account cannot move subscriber funds except through the contract's `charge`, but treat its secret like any key.
+
+## Event-driven indexing
+
+The keeper no longer scans `1..subscription_count()` on every pass. Instead, it ingests the contract's events (see [`docs/EVENT_SCHEMA.md`](../../docs/EVENT_SCHEMA.md)) and maintains a **candidate set** of active subscription ids.
+
+### Event source
+
+The keeper subscribes to four Soroban contract events emitted by `subscription-manager`, filtered by contract id and by topic 0:
+
+| Event | Topic 0 | Effect on candidates |
+| --- | --- | --- |
+| `Subscribed` | `subscribed` | add `sub_id` |
+| `Cancelled` | `cancelled` | remove `sub_id` |
+| `PlanDeactivated` | `plan_deactivated` | logged; `is_due` short-circuits inactive plans |
+| `Charged` | `charged` | no change (subscription stays active) |
+
+Events are fetched via `Soroban RPC getEvents` in `apps/keeper/src/chain.ts` (`StellarChain.getEvents`). Each event is normalized to a `KeeperEvent` with a stable dedupe key `txHash:eventIndex`.
+
+### State persistence
+
+State lives in a small JSON file (default `./.keeper-state.json`, override with `KEEPER_STATE_PATH`). It is written atomically (temp file + rename) after every tick, and contains:
+
+```json
+{
+  "cursor": 123456,
+  "lastEventId": "abc...:0",
+  "candidates": ["1", "2", "42"]
+}
+```
+
+- `cursor` — highest ledger fully ingested.
+- `lastEventId` — last event id processed in `cursor` (same-ledger dedupe).
+- `candidates` — active subscription ids the keeper will consider for charging.
+
+Because writes are atomic, a crash mid-tick leaves the previous state intact and the next tick re-processes the same events; `applyEvent` is idempotent.
+
+### Recovery behavior
+
+| Situation | Behavior |
+| --- | --- |
+| No state file (first run) | Bootstrap scan of the last `DEFAULT_BACKFILL_WINDOW` ledgers (~7 days). Older subscriptions are not discovered by events. Run `--reconcile` once after a first deploy to seed the candidate set. |
+| Cursor present, gap ≤ `DEFAULT_GAP_WINDOW` (~1 day) | Normal incremental scan from `cursor + 1`. |
+| Cursor present, gap > `DEFAULT_GAP_WINDOW` | Gap detected, log a warning, re-scan the gap window. If the gap exceeds the RPC's event retention, run `--reconcile`. |
+| `--reconcile` flag | Ignores events; rebuilds candidates from a full `1..subscription_count()` scan. Safe to run anytime. |
+| `--force-backfill` flag | Re-runs the bootstrap scan even when a cursor exists. |
+
+The RPC's event retention window is network-defined; production deployments should either run the keeper continuously or schedule `--reconcile` periodically to guarantee no subscription is missed.
+
+### Running with indexing
+
+```bash
+npm run dev -w apps/keeper                      # event-driven, persists .keeper-state.json
+KEEPER_STATE_PATH=/var/lib/keeper/state.json \
+  npm run dev -w apps/keeper                    # custom state location
+npm run dev -w apps/keeper -- --reconcile       # rebuild candidates from full scan
+npm run dev -w apps/keeper -- --force-backfill  # re-run bootstrap scan
+```
+
+### Tests
+
+`apps/keeper/src/keeper.test.ts` covers event ingestion, duplicate events, cancellation, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency, using an in-memory `FakeChain`.
