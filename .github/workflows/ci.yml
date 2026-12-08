@@ -27,6 +27,24 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: Schedule property tests
+        # The pure schedule math is cheap, so it gets many more cases here
+        # than in the Test step; the contract-level property keeps its 32.
+        timeout-minutes: 10
+        shell: bash
+        env:
+          PROPTEST_CASES: "10000"
+        run: |
+          cargo test -p subscription-manager prop_next -- --nocapture 2>&1 | tee proptest.log
+          {
+            echo "### Schedule property tests"
+            echo
+            echo "PROPTEST_CASES=$PROPTEST_CASES for \`next_charge_after\`. The contract-level property runs 32 cases in the Test step."
+            echo
+            echo '```'
+            grep -E '^test |test result' proptest.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Install stellar-cli
         run: |
           curl -sL https://github.com/stellar/stellar-cli/releases/download/v25.2.0/stellar-cli-25.2.0-x86_64-unknown-linux-gnu.tar.gz | tar xz -C /usr/local/bin stellar
