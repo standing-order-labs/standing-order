@@ -76,3 +76,15 @@ It depends on whether the plan has a free trial:
 - **With a trial (`trial_period > 0`):** `subscribe` moves no funds, `charges` starts at `0`, and `next_charge = subscribe_time + trial_period`. The first payment is pulled by `charge` once the trial ends. Cancelling during the trial means nothing is ever charged.
 
 The merchant sets the trial with `set_trial_period(plan_id, trial_period)` (the plan must be active). It applies only to new subscriptions; existing subscriptions keep the schedule they were created with.
+
+---
+
+## What happens when a merchant deactivates a plan?
+
+`deactivate_plan(plan_id)` sets the plan's `active` field to `false` and emits `PlanDeactivated { plan_id }`. After that:
+
+- `subscribe` to that plan returns `PlanInactive` (error code `4`).
+- `charge` for any subscription on that plan returns `PlanInactive`.
+- Existing subscriptions remain `Active` in storage and can still be cancelled by their subscribers.
+
+Deactivation stops new business without touching existing subscriptions' on-chain state. The merchant can also deactivate while paused.
