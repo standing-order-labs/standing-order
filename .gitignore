@@ -21,3 +21,8 @@ test_snapshots/
 # Node
 node_modules/
 dist/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
