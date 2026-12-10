@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  # Keep in sync with the stellar-cli version used in ci.yml.
+  STELLAR_CLI_VERSION: 25.2.0
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - name: Install stellar-cli
+        run: |
+          curl -sL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
+          stellar --version
+      - name: Build and optimize
+        run: ./scripts/build.sh subscription-manager
+      - name: Compute SHA-256
+        run: |
+          cd target/wasm32v1-none/release
+          sha256sum subscription_manager.optimized.wasm | tee subscription_manager.optimized.wasm.sha256
+      - name: Attach WASM and hash to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            target/wasm32v1-none/release/subscription_manager.optimized.wasm
+            target/wasm32v1-none/release/subscription_manager.optimized.wasm.sha256
