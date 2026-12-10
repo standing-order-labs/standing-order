@@ -19,7 +19,7 @@ Releases are cut by a maintainer. Every release updates the contract version, th
    ./scripts/build.sh subscription-manager
    ./scripts/deploy.sh subscription-manager testnet deployer
    ```
-7. **Initialize immediately.** `init_admin` can be called only once, and until it is called anyone can claim admin. Then allow the payment token with `allow_token`. The exact commands are in `docs/deployments/testnet.md`.
+7. **Initialize immediately.** `init_admin` can be called only once, and until it is called anyone can claim admin. Then allow the payment token with `allow_token`. Run `./scripts/testnet-setup.sh <contract-id> <source-account>`, or use the exact commands in `docs/deployments/testnet.md`.
 8. **Record the deployment** in `docs/deployments/testnet.md`: contract ID, WASM hash and date. Update every other place that names the contract ID.
 9. **Publish the GitHub release** from the tag and paste the changelog section.
 

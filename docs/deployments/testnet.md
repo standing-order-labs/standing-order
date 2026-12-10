@@ -49,3 +49,7 @@ stellar contract invoke --id <CONTRACT_ID> --source-account <DEPLOYER_IDENTITY> 
 1. Build and optimize: `./scripts/build.sh subscription-manager`
 2. Deploy: `./scripts/deploy.sh subscription-manager testnet <account>`
 3. Add a new row above with the printed contract ID, the WASM hash and the date.
+
+## One-command setup
+
+Instead of running the commands above by hand, run `./scripts/testnet-setup.sh <contract-id> <source-account>`. It refuses to run if an admin is already set, initializes the admin, allow-lists the native XLM asset contract (or a token passed as the third argument) and verifies the result.
