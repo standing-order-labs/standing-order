@@ -28,3 +28,7 @@ Releases are cut by a maintainer. Every release updates the contract version, th
 - Never reuse or move a published tag.
 - Never commit secret keys or `.env` files.
 - A deployed contract whose version or hash does not match the tagged code must be redeployed, not documented as-is.
+
+## Verify the deployment
+
+After deploying the released artifact, run `./scripts/verify-deployment.sh <contract-id> subscription_manager.optimized.wasm testnet` and record the result. See `docs/VERIFYING_DEPLOYMENTS.md`.
