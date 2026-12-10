@@ -37,3 +37,13 @@ Call `cancel(sub_id)` as the subscription's subscriber. The call:
 `cancel` is always allowed, including while the contract is paused. A subscription that is already cancelled returns `SubscriptionNotActive` (error code `6`) on a second call.
 
 Cancelling stops future charges from this contract, but it does **not** revoke the token allowance — see the next entry.
+
+---
+
+## Does cancelling revoke the token allowance?
+
+No. `cancel` only marks the subscription `Cancelled` in this contract; the allowance lives in the SEP-41 token contract and is not touched. A leftover allowance is authorization the subscriber no longer needs and should be cleared explicitly.
+
+After `cancel(sub_id)` succeeds, the subscriber should call `approve(subscriber, <subscription-manager>, 0, live_until_ledger)` on the plan's token. Details, a step-by-step table, and a reference script are in [`docs/ALLOWANCE_REVOCATION.md`](ALLOWANCE_REVOCATION.md).
+
+If the subscriber has other active subscriptions on the same contract and token, they all draw from that one shared allowance, so revoke it only once no other active subscription needs it.
