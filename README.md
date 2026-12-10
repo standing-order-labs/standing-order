@@ -117,7 +117,7 @@ scripts/                          build / test / deploy helpers
 | `standing-order`          | Soroban contracts (this repo)                            | Active  |
 | `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | Planned |
 | `standing-order-keeper`   | Keeper bot that scans subscriptions and calls `charge`   | Planned |
-| `standing-order-app`      | Next.js demo with Freighter on testnet                   | Planned |
+| `standing-order-app`      | Next.js demo with Freighter on testnet                   | In progress |
 
 ## Roadmap
 
