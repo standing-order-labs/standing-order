@@ -47,3 +47,11 @@ No. `cancel` only marks the subscription `Cancelled` in this contract; the allow
 After `cancel(sub_id)` succeeds, the subscriber should call `approve(subscriber, <subscription-manager>, 0, live_until_ledger)` on the plan's token. Details, a step-by-step table, and a reference script are in [`docs/ALLOWANCE_REVOCATION.md`](ALLOWANCE_REVOCATION.md).
 
 If the subscriber has other active subscriptions on the same contract and token, they all draw from that one shared allowance, so revoke it only once no other active subscription needs it.
+
+---
+
+## What happens if a payment is missed?
+
+Missed periods are skipped, never back-billed. `charge` pulls at most one payment per call: after a successful charge, `next_charge` advances by one `period`; if that date is still in the past (the keeper was offline for multiple periods), it resets to `now + period` so the schedule resumes from the present instead of catching up. A long gap therefore results in a single payment, not one per missed period.
+
+This is deliberate: it prevents surprise multi-month charges after keeper downtime. A subscription that is due keeps `is_due(sub_id)` returning `true` until someone calls `charge` (or the subscriber cancels).
