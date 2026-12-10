@@ -47,7 +47,7 @@ Merchant                    Subscriber                 Keeper (anyone)
    |                         | cancel(sub_id) at any time    |
 ```
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md).
 
 ## Contract API (`subscription-manager`)
 
