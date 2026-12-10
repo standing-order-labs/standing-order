@@ -15,3 +15,11 @@ In practice:
 - On `cancel`, the subscriber submits and pays the fee.
 
 The merchant never pays a fee unless they are the one submitting the transaction.
+
+---
+
+## What happens if the subscriber has insufficient balance or allowance when `charge` runs?
+
+`charge` calls the token's `transfer_from` using the allowance the subscriber granted to the contract. If the token call fails — because the balance is too low, the allowance is too low or has expired, or the token rejects the transfer for any other reason — `charge` returns `PaymentFailed` (error code `8`).
+
+No state changes: the subscription's `charges` counter, `next_charge`, and status stay exactly as they were, and the token transfer itself is rolled back. The subscription stays `Active`, so the next successful `charge` (once funds or allowance are available) processes one payment and advances the schedule, skipping any missed periods (see below).
