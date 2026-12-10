@@ -1,3 +1,5 @@
+import { StrKey } from "@stellar/stellar-sdk";
+
 export interface Config {
   rpcUrl: string;
   networkPassphrase: string;
@@ -29,11 +31,21 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const contractId = required(env, "CONTRACT_ID");
+  if (!StrKey.isValidContract(contractId)) {
+    throw new Error(`${contractId} is not a valid CONTRACT_ID (expected a C... contract address)`);
+  }
+
+  const keeperSecret = required(env, "KEEPER_SECRET");
+  if (!StrKey.isValidEd25519SecretSeed(keeperSecret)) {
+    throw new Error("KEEPER_SECRET is not a valid secret key");
+  }
+
   return {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
-    contractId: required(env, "CONTRACT_ID"),
-    keeperSecret: required(env, "KEEPER_SECRET"),
+    contractId,
+    keeperSecret,
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
