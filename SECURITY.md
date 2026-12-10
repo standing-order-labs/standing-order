@@ -1,22 +1,37 @@
-# Security Policy
+# Security policy
 
 ## Status
 
-Standing Order has **not been audited**. Until a `v1.0.0` release announces an audit, treat all deployments as experimental.
+Standing Order is **pre-audit and testnet only**. Please do not use it with real funds.
+
+## Supported versions
+
+| Version | Supported |
+| ------- | --------- |
+| Latest `0.2.x` (testnet) | Yes |
+| Older releases | No |
 
 ## Reporting a vulnerability
 
-Please **do not open a public issue**. Report privately using either:
+Please report vulnerabilities **privately**, not as public issues:
 
-- GitHub's private vulnerability reporting: **Security -> Report a vulnerability** on this repository, or
-- Email **franklinrichard2007@Gmail.com**.
+- Use GitHub's private advisory form: https://github.com/standing-order-labs/standing-order/security/advisories/new
 
-Include a description, impact, and a proof of concept (ideally a failing test). We aim to acknowledge reports within 72 hours and to share a remediation plan within 14 days.
+Please include:
+
+- the affected contract function or file and the commit or version,
+- steps to reproduce (a failing test is ideal),
+- the impact you expect, for example fund loss, denial of service or bypassed authorization.
+
+## What to expect
+
+- We aim to acknowledge reports within 5 days.
+- We will keep you updated on the fix and ask before publishing details.
+- We credit reporters in the changelog unless you prefer to stay anonymous.
 
 ## Scope
 
-In scope: contracts under `contracts/`. Out of scope: third-party dependencies (report upstream), and issues requiring a compromised subscriber or merchant key.
+In scope: the `subscription-manager` contract and the keeper in `apps/keeper`.
+Out of scope: third-party token contracts, wallets, and issues that only affect local development setups.
 
-## Disclosure
-
-We follow coordinated disclosure and will credit reporters who wish to be named.
+Known open risks are listed in `docs/THREAT_MODEL.md`.
