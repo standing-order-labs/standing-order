@@ -23,3 +23,17 @@ The merchant never pays a fee unless they are the one submitting the transaction
 `charge` calls the token's `transfer_from` using the allowance the subscriber granted to the contract. If the token call fails — because the balance is too low, the allowance is too low or has expired, or the token rejects the transfer for any other reason — `charge` returns `PaymentFailed` (error code `8`).
 
 No state changes: the subscription's `charges` counter, `next_charge`, and status stay exactly as they were, and the token transfer itself is rolled back. The subscription stays `Active`, so the next successful `charge` (once funds or allowance are available) processes one payment and advances the schedule, skipping any missed periods (see below).
+
+---
+
+## How does a subscriber cancel a subscription?
+
+Call `cancel(sub_id)` as the subscription's subscriber. The call:
+
+1. Requires the subscriber's authorization.
+2. Sets `Subscription.status` to `Cancelled` and decrements the plan's active-subscriber counter.
+3. Emits a `Cancelled { sub_id }` event.
+
+`cancel` is always allowed, including while the contract is paused. A subscription that is already cancelled returns `SubscriptionNotActive` (error code `6`) on a second call.
+
+Cancelling stops future charges from this contract, but it does **not** revoke the token allowance — see the next entry.
