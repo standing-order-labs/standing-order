@@ -65,3 +65,14 @@ Anyone. `charge` is permissionless — a keeper bot, the merchant, the subscribe
 That is safe because the caller does not control any of the payment parameters: the amount, the destination (the plan's merchant), and the timing (the plan's schedule) are all fixed by the plan and the subscription. A caller cannot redirect funds, change the amount, or force an early charge.
 
 The admin cannot block an individual `charge` beyond the global `pause` switch, and cannot change a plan or the schedule.
+
+---
+
+## When is the first payment taken?
+
+It depends on whether the plan has a free trial:
+
+- **No trial (the default, `trial_period == 0`):** the first period is paid inside `subscribe`, directly to the merchant, and `charges` starts at `1` with `next_charge = subscribe_time + period`. The subscriber's balance is verified up front.
+- **With a trial (`trial_period > 0`):** `subscribe` moves no funds, `charges` starts at `0`, and `next_charge = subscribe_time + trial_period`. The first payment is pulled by `charge` once the trial ends. Cancelling during the trial means nothing is ever charged.
+
+The merchant sets the trial with `set_trial_period(plan_id, trial_period)` (the plan must be active). It applies only to new subscriptions; existing subscriptions keep the schedule they were created with.
