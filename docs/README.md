@@ -1,0 +1,17 @@
+# Documentation
+
+| Document | What it covers |
+| -------- | -------------- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
+| [adr/](adr/README.md) | Design decisions and their trade-offs |
+| [GLOSSARY.md](GLOSSARY.md) | Project terms |
+| [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | Contract events for indexers |
+| [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md) | Revoking token allowances after cancelling |
+| [FAQ.md](FAQ.md) | Common questions |
+| [CONTRIBUTING_GUIDE.md](CONTRIBUTING_GUIDE.md) | Contribution workflow |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |
+| [RELEASING.md](RELEASING.md) | Release process |
+| [VERIFYING_DEPLOYMENTS.md](VERIFYING_DEPLOYMENTS.md) | Checking a deployed contract against a release |
+| [ROADMAP.md](ROADMAP.md) | Planned work |
+| [deployments/testnet.md](deployments/testnet.md) | Testnet contract IDs and setup |
