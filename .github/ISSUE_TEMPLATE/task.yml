@@ -1,0 +1,30 @@
+name: Scoped task
+description: A well-defined piece of work with acceptance criteria
+labels: [help wanted]
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why this matters and which part of the project it touches.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Files or areas likely to change.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: A checklist a reviewer can verify.
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: How to test
