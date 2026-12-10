@@ -1,0 +1,29 @@
+name: Stale pull requests
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v9
+        with:
+          days-before-issue-stale: -1
+          days-before-issue-close: -1
+          days-before-pr-stale: 14
+          days-before-pr-close: 7
+          stale-pr-label: stale
+          exempt-pr-labels: "security,dependencies"
+          stale-pr-message: >
+            This pull request has had no activity for 14 days. If you are still working on it,
+            please comment or push an update. Otherwise it will be closed in 7 days so the issue
+            can go to someone else. Thank you for contributing!
+          close-pr-message: >
+            Closing due to inactivity. Feel free to reopen it when you pick this up again.
