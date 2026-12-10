@@ -30,7 +30,7 @@ jobs:
           cd target/wasm32v1-none/release
           sha256sum subscription_manager.optimized.wasm | tee subscription_manager.optimized.wasm.sha256
       - name: Attach WASM and hash to the release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             target/wasm32v1-none/release/subscription_manager.optimized.wasm
