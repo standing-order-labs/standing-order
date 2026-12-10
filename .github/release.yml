@@ -1,0 +1,25 @@
+changelog:
+  exclude:
+    labels:
+      - dependencies
+  categories:
+    - title: Contract changes
+      labels:
+        - contract
+    - title: Keeper and tooling
+      labels:
+        - keeper
+        - tooling
+    - title: Web demo
+      labels:
+        - web
+    - title: Documentation
+      labels:
+        - docs
+    - title: CI and developer experience
+      labels:
+        - ci
+        - dx
+    - title: Other changes
+      labels:
+        - "*"
