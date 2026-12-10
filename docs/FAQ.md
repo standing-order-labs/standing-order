@@ -55,3 +55,13 @@ If the subscriber has other active subscriptions on the same contract and token,
 Missed periods are skipped, never back-billed. `charge` pulls at most one payment per call: after a successful charge, `next_charge` advances by one `period`; if that date is still in the past (the keeper was offline for multiple periods), it resets to `now + period` so the schedule resumes from the present instead of catching up. A long gap therefore results in a single payment, not one per missed period.
 
 This is deliberate: it prevents surprise multi-month charges after keeper downtime. A subscription that is due keeps `is_due(sub_id)` returning `true` until someone calls `charge` (or the subscriber cancels).
+
+---
+
+## Who can call `charge`?
+
+Anyone. `charge` is permissionless — a keeper bot, the merchant, the subscriber, or any other account can call it once the subscription is due.
+
+That is safe because the caller does not control any of the payment parameters: the amount, the destination (the plan's merchant), and the timing (the plan's schedule) are all fixed by the plan and the subscription. A caller cannot redirect funds, change the amount, or force an early charge.
+
+The admin cannot block an individual `charge` beyond the global `pause` switch, and cannot change a plan or the schedule.
