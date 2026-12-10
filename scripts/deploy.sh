@@ -21,3 +21,5 @@ fi
 ID=$(stellar contract deploy --wasm "$WASM" --source-account "$SOURCE" --network "$NETWORK")
 echo "Deployed $PKG to $NETWORK: $ID"
 echo "Record it in docs/deployments/${NETWORK}.md"
+
+echo "NEXT: run ./scripts/testnet-setup.sh $ID <source-account> immediately; until init_admin runs, anyone can claim admin."
