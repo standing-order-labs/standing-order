@@ -146,6 +146,8 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 | 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
 | 16   | `PlanFull`                | `subscribe` when the plan already has `max_subscribers` active subscriptions |
+| 17   | `TokenNotAllowed`         | `create_plan` or `disallow_token` with a token not on the allow-list |
+| 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
 
 ## Security considerations
 
