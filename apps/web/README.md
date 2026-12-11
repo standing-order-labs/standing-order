@@ -2,6 +2,10 @@
 
 A Next.js app (App Router, TypeScript) that presents the project and its live testnet contract. It currently has no wallet connection or contract calls; those are tracked as separate issues.
 
+## Live Demo
+
+A deployed instance runs at https://standing-order-six.vercel.app/.
+
 ## Run it
 
 From the repository root:
