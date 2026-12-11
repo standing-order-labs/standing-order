@@ -22,6 +22,7 @@ stellar keys secret keeper
 
 ```bash
 DRY_RUN=true npm run once -w apps/keeper   # log due subscriptions, send nothing
+npm run once -w apps/keeper -- --dry-run
 npm run dev -w apps/keeper                 # poll forever (tsx)
 npm run build -w apps/keeper && npm run start -w apps/keeper
 ```
@@ -115,7 +116,7 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `KEEPER_SECRET`         | -       | Secret key of the fee-paying keeper account (S... seed) |
 | `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
 | `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
-| `DRY_RUN`               | false   | Log due subscriptions without submitting charges    |
+| `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
 
 ## How it works
 
