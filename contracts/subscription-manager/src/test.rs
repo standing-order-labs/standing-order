@@ -1414,6 +1414,48 @@ fn list_subscriptions_exact_multiple_and_single_item_last_pages() {
     assert_eq!(c.client.list_subscriptions(&who, &5, &1), ids.slice(5..6));
 }
 
+/// Follows pages of `limit` from offset 0 until an empty page, the way a
+/// client would, and returns everything it saw.
+fn walk(env: &Env, limit: u32, page: impl Fn(u32, u32) -> Vec<u64>) -> Vec<u64> {
+    let mut seen = Vec::new(env);
+    let mut start = 0;
+    loop {
+        let got = page(start, limit);
+        if got.is_empty() {
+            return seen;
+        }
+        assert!(got.len() <= limit, "page longer than its limit");
+        seen.append(&got);
+        start += got.len();
+    }
+}
+
+#[test]
+fn walking_list_plans_with_any_page_size_returns_each_plan_once_in_order() {
+    let env = Env::default();
+    let c = setup(&env);
+    let ids = merchant_with_plans(&c, 7);
+    for limit in 1..=8 {
+        let seen = walk(&env, limit, |start, limit| {
+            c.client.list_plans(&c.merchant, &start, &limit)
+        });
+        assert_eq!(seen, ids, "page size {limit}");
+    }
+}
+
+#[test]
+fn walking_list_subscriptions_with_any_page_size_returns_each_once_in_order() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 7);
+    for limit in 1..=8 {
+        let seen = walk(&env, limit, |start, limit| {
+            c.client.list_subscriptions(&who, &start, &limit)
+        });
+        assert_eq!(seen, ids, "page size {limit}");
+    }
+}
+
 // ---------------------------------------------------------- token allow-list
 
 #[test]
