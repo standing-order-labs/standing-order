@@ -3,7 +3,7 @@
 use soroban_sdk::{
     testutils::{Address as _, Ledger as _},
     token::{StellarAssetClient, TokenClient},
-    Address, Env,
+    Address, Env, Vec,
 };
 
 use crate::{
@@ -1351,6 +1351,69 @@ fn plans_of_index_ttl_is_extended_on_read_and_write() {
     assert_eq!(all.get(0), Some(p1));
     assert_eq!(all.get(1), Some(p2));
 }
+// ------------------------------------------------------- pagination edges
+
+/// `n` plans created by `c.merchant`, in creation order.
+fn merchant_with_plans(c: &Ctx, n: u32) -> Vec<u64> {
+    let mut ids = Vec::new(c.env);
+    for _ in 0..n {
+        ids.push_back(new_plan(c));
+    }
+    ids
+}
+
+/// A fresh subscriber with one subscription on each of `n` new plans, and
+/// the subscription ids in creation order. The plans belong to a separate
+/// merchant, so `c.merchant`'s plan index is left alone.
+fn subscriber_with_subscriptions(c: &Ctx, n: u32) -> (Address, Vec<u64>) {
+    allow_test_token(c);
+    let who = Address::generate(c.env);
+    let merchant = Address::generate(c.env);
+    let total = PRICE * i128::from(n);
+    c.token_admin.mint(&who, &total);
+    c.token
+        .approve(&who, &c.contract_id, &total, &APPROVE_UNTIL);
+    let mut ids = Vec::new(c.env);
+    for _ in 0..n {
+        let plan_id = c
+            .client
+            .create_plan(&merchant, &c.token.address, &PRICE, &PERIOD);
+        ids.push_back(c.client.subscribe(&who, &plan_id));
+    }
+    (who, ids)
+}
+
+#[test]
+fn list_plans_exact_multiple_and_single_item_last_pages() {
+    let env = Env::default();
+    let c = setup(&env);
+    let ids = merchant_with_plans(&c, 6);
+
+    // 6 plans in pages of 3: the second page is full and is the last one.
+    assert_eq!(c.client.list_plans(&c.merchant, &0, &3), ids.slice(0..3));
+    assert_eq!(c.client.list_plans(&c.merchant, &3, &3), ids.slice(3..6));
+    assert!(c.client.list_plans(&c.merchant, &6, &3).is_empty());
+
+    // 6 plans in pages of 5: the last page holds the single remaining plan.
+    assert_eq!(c.client.list_plans(&c.merchant, &5, &5), ids.slice(5..6));
+    // The last valid offset with a limit of 1.
+    assert_eq!(c.client.list_plans(&c.merchant, &5, &1), ids.slice(5..6));
+}
+
+#[test]
+fn list_subscriptions_exact_multiple_and_single_item_last_pages() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 6);
+
+    assert_eq!(c.client.list_subscriptions(&who, &0, &3), ids.slice(0..3));
+    assert_eq!(c.client.list_subscriptions(&who, &3, &3), ids.slice(3..6));
+    assert!(c.client.list_subscriptions(&who, &6, &3).is_empty());
+
+    assert_eq!(c.client.list_subscriptions(&who, &5, &5), ids.slice(5..6));
+    assert_eq!(c.client.list_subscriptions(&who, &5, &1), ids.slice(5..6));
+}
+
 // ---------------------------------------------------------- token allow-list
 
 #[test]
