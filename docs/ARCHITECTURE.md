@@ -134,6 +134,8 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS`                  |
 | 3    | `PlanNotFound`            | No plan exists for the given id                                |
 | 4    | `PlanInactive`            | Plan was deactivated by its merchant                           |
+| 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |
+| 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
 
 ## Security considerations
 
