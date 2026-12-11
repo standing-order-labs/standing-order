@@ -1,0 +1,30 @@
+name: Docs links
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.md"
+      - "scripts/check-doc-links.*"
+      - ".github/workflows/docs-links.yml"
+  pull_request:
+    paths:
+      - "**/*.md"
+      - "scripts/check-doc-links.*"
+      - ".github/workflows/docs-links.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test the checker
+        run: node --test scripts/check-doc-links.test.mjs
+      - name: Check relative links
+        run: node scripts/check-doc-links.mjs
