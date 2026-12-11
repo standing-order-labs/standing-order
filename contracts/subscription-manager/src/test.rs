@@ -1456,6 +1456,35 @@ fn walking_list_subscriptions_with_any_page_size_returns_each_once_in_order() {
     }
 }
 
+#[test]
+fn extreme_offsets_return_empty_pages_without_overflow() {
+    let env = Env::default();
+    let c = setup(&env);
+    let stranger = Address::generate(&env);
+
+    // An empty index with a non-zero offset.
+    assert!(c.client.list_plans(&stranger, &1, &10).is_empty());
+    assert!(c.client.list_subscriptions(&stranger, &1, &10).is_empty());
+
+    merchant_with_plans(&c, 3);
+    let (who, _) = subscriber_with_subscriptions(&c, 3);
+
+    // `start` at the top of the u32 range, with and without a huge limit.
+    for limit in [1, u32::MAX] {
+        assert!(c
+            .client
+            .list_plans(&c.merchant, &u32::MAX, &limit)
+            .is_empty());
+        assert!(c
+            .client
+            .list_subscriptions(&who, &u32::MAX, &limit)
+            .is_empty());
+    }
+    // One past the last item.
+    assert!(c.client.list_plans(&c.merchant, &3, &u32::MAX).is_empty());
+    assert!(c.client.list_subscriptions(&who, &3, &u32::MAX).is_empty());
+}
+
 // ---------------------------------------------------------- token allow-list
 
 #[test]
