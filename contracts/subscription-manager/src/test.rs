@@ -1,9 +1,9 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Env,
+    Address, Env, IntoVal, Val, Vec,
 };
 
 use crate::{
@@ -1442,6 +1442,60 @@ fn allow_list_changes_need_the_admin() {
     env.mock_auths(&[]);
     assert!(c.client.try_disallow_token(&token).is_err());
     assert!(c.client.is_token_allowed(&token));
+}
+
+/// Authorizes exactly one call: `signer` signing `fn_name(args)` on the
+/// subscription manager. Anything else in that call is unauthorized.
+fn sign_as(c: &Ctx, signer: &Address, fn_name: &str, args: Vec<Val>) {
+    c.env.mock_auths(&[MockAuth {
+        address: signer,
+        invoke: &MockAuthInvoke {
+            contract: &c.contract_id,
+            fn_name,
+            args,
+            sub_invokes: &[],
+        },
+    }]);
+}
+
+#[test]
+fn only_the_latest_nominee_can_accept_an_admin_transfer() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let replaced = Address::generate(&env);
+    let nominee = Address::generate(&env);
+    c.client.init_admin(&admin);
+
+    // An initialized admin with no nomination still has nothing to accept.
+    assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
+
+    c.client.nominate_admin(&replaced);
+    c.client.nominate_admin(&nominee);
+
+    // The replaced nominee's signature no longer completes the transfer.
+    sign_as(&c, &replaced, "accept_admin", ().into_val(&env));
+    assert!(c.client.try_accept_admin().is_err());
+    assert_eq!(c.client.get_admin(), Some(admin.clone()));
+    assert_eq!(c.client.get_pending_admin(), Some(nominee.clone()));
+
+    sign_as(&c, &nominee, "accept_admin", ().into_val(&env));
+    c.client.accept_admin();
+    assert_eq!(c.client.get_admin(), Some(nominee.clone()));
+    assert_eq!(c.client.get_pending_admin(), None);
+
+    // The previous admin has lost control of the contract.
+    sign_as(&c, &admin, "pause", ().into_val(&env));
+    assert!(c.client.try_pause().is_err());
+    assert!(!c.client.is_paused());
+    sign_as(
+        &c,
+        &admin,
+        "nominate_admin",
+        (admin.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_nominate_admin(&admin).is_err());
+    assert_eq!(c.client.get_pending_admin(), None);
 }
 
 // ------------------------------------------------------------- re-entrancy
