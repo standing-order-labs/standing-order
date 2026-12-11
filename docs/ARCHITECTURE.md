@@ -130,6 +130,8 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 | Code | Name                      | Meaning                                                        |
 | ---- | ------------------------- | -------------------------------------------------------------- |
+| 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
+| 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS`                  |
 
 ## Security considerations
 
