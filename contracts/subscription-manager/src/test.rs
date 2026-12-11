@@ -1351,6 +1351,155 @@ fn plans_of_index_ttl_is_extended_on_read_and_write() {
     assert_eq!(all.get(0), Some(p1));
     assert_eq!(all.get(1), Some(p2));
 }
+// ------------------------------------------------------- pagination edges
+
+/// `n` plans created by `c.merchant`, in creation order.
+fn merchant_with_plans(c: &Ctx, n: u32) -> Vec<u64> {
+    let mut ids = Vec::new(c.env);
+    for _ in 0..n {
+        ids.push_back(new_plan(c));
+    }
+    ids
+}
+
+/// A fresh subscriber with one subscription on each of `n` new plans, and
+/// the subscription ids in creation order. The plans belong to a separate
+/// merchant, so `c.merchant`'s plan index is left alone.
+fn subscriber_with_subscriptions(c: &Ctx, n: u32) -> (Address, Vec<u64>) {
+    allow_test_token(c);
+    let who = Address::generate(c.env);
+    let merchant = Address::generate(c.env);
+    let total = PRICE * i128::from(n);
+    c.token_admin.mint(&who, &total);
+    c.token
+        .approve(&who, &c.contract_id, &total, &APPROVE_UNTIL);
+    let mut ids = Vec::new(c.env);
+    for _ in 0..n {
+        let plan_id = c
+            .client
+            .create_plan(&merchant, &c.token.address, &PRICE, &PERIOD);
+        ids.push_back(c.client.subscribe(&who, &plan_id));
+    }
+    (who, ids)
+}
+
+#[test]
+fn list_plans_exact_multiple_and_single_item_last_pages() {
+    let env = Env::default();
+    let c = setup(&env);
+    let ids = merchant_with_plans(&c, 6);
+
+    // 6 plans in pages of 3: the second page is full and is the last one.
+    assert_eq!(c.client.list_plans(&c.merchant, &0, &3), ids.slice(0..3));
+    assert_eq!(c.client.list_plans(&c.merchant, &3, &3), ids.slice(3..6));
+    assert!(c.client.list_plans(&c.merchant, &6, &3).is_empty());
+
+    // 6 plans in pages of 5: the last page holds the single remaining plan.
+    assert_eq!(c.client.list_plans(&c.merchant, &5, &5), ids.slice(5..6));
+    // The last valid offset with a limit of 1.
+    assert_eq!(c.client.list_plans(&c.merchant, &5, &1), ids.slice(5..6));
+}
+
+#[test]
+fn list_subscriptions_exact_multiple_and_single_item_last_pages() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 6);
+
+    assert_eq!(c.client.list_subscriptions(&who, &0, &3), ids.slice(0..3));
+    assert_eq!(c.client.list_subscriptions(&who, &3, &3), ids.slice(3..6));
+    assert!(c.client.list_subscriptions(&who, &6, &3).is_empty());
+
+    assert_eq!(c.client.list_subscriptions(&who, &5, &5), ids.slice(5..6));
+    assert_eq!(c.client.list_subscriptions(&who, &5, &1), ids.slice(5..6));
+}
+
+/// Follows pages of `limit` from offset 0 until an empty page, the way a
+/// client would, and returns everything it saw.
+fn walk(env: &Env, limit: u32, page: impl Fn(u32, u32) -> Vec<u64>) -> Vec<u64> {
+    let mut seen = Vec::new(env);
+    let mut start = 0;
+    loop {
+        let got = page(start, limit);
+        if got.is_empty() {
+            return seen;
+        }
+        assert!(got.len() <= limit, "page longer than its limit");
+        seen.append(&got);
+        start += got.len();
+    }
+}
+
+#[test]
+fn walking_list_plans_with_any_page_size_returns_each_plan_once_in_order() {
+    let env = Env::default();
+    let c = setup(&env);
+    let ids = merchant_with_plans(&c, 7);
+    for limit in 1..=8 {
+        let seen = walk(&env, limit, |start, limit| {
+            c.client.list_plans(&c.merchant, &start, &limit)
+        });
+        assert_eq!(seen, ids, "page size {limit}");
+    }
+}
+
+#[test]
+fn walking_list_subscriptions_with_any_page_size_returns_each_once_in_order() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 7);
+    for limit in 1..=8 {
+        let seen = walk(&env, limit, |start, limit| {
+            c.client.list_subscriptions(&who, &start, &limit)
+        });
+        assert_eq!(seen, ids, "page size {limit}");
+    }
+}
+
+#[test]
+fn extreme_offsets_return_empty_pages_without_overflow() {
+    let env = Env::default();
+    let c = setup(&env);
+    let stranger = Address::generate(&env);
+
+    // An empty index with a non-zero offset.
+    assert!(c.client.list_plans(&stranger, &1, &10).is_empty());
+    assert!(c.client.list_subscriptions(&stranger, &1, &10).is_empty());
+
+    merchant_with_plans(&c, 3);
+    let (who, _) = subscriber_with_subscriptions(&c, 3);
+
+    // `start` at the top of the u32 range, with and without a huge limit.
+    for limit in [1, u32::MAX] {
+        assert!(c
+            .client
+            .list_plans(&c.merchant, &u32::MAX, &limit)
+            .is_empty());
+        assert!(c
+            .client
+            .list_subscriptions(&who, &u32::MAX, &limit)
+            .is_empty());
+    }
+    // One past the last item.
+    assert!(c.client.list_plans(&c.merchant, &3, &u32::MAX).is_empty());
+    assert!(c.client.list_subscriptions(&who, &3, &u32::MAX).is_empty());
+}
+
+/// Neither list caps `limit`: a single call returns the whole index. If a
+/// cap is ever added, this test is the place to assert it.
+#[test]
+fn list_limits_are_not_capped() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plans = merchant_with_plans(&c, 30);
+    let (who, subs) = subscriber_with_subscriptions(&c, 30);
+
+    assert_eq!(c.client.list_plans(&c.merchant, &0, &u32::MAX), plans);
+    assert_eq!(c.client.list_plans(&c.merchant, &0, &30), plans);
+    assert_eq!(c.client.list_subscriptions(&who, &0, &u32::MAX), subs);
+    assert_eq!(c.client.list_subscriptions(&who, &0, &30), subs);
+}
+
 // ---------------------------------------------------------- token allow-list
 
 #[test]
