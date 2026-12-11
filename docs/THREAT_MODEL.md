@@ -47,7 +47,7 @@ The admin surface is deliberately small: `init_admin`, `nominate_admin` and `acc
 - The contract has not been audited and must not hold real funds.
 - Initialization front-running (item 6) is open.
 - Behavior for existing plans after `disallow_token` is described in the contract documentation; reviewers should check it against the code.
-- At the time of writing, a subscriber can hold more than one active subscription to the same plan. A fix is in review.
+- Duplicate active subscriptions to the same plan are rejected (fixed in #54 after v0.2.0); the behavior is covered by tests.
 
 ## Out of scope
 
