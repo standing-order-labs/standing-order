@@ -5,5 +5,9 @@
   "workspaces": [
     "apps/*",
     "packages/*"
-  ]
+  ],
+  "scripts": {
+    "docs:links": "node scripts/check-doc-links.mjs",
+    "test:scripts": "node --test scripts/check-doc-links.test.mjs"
+  }
 }
