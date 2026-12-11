@@ -1786,3 +1786,31 @@ fn find_event(env: &Env, contract: &Address, name: &str) -> (soroban_sdk::Vec<Va
     }
     panic!("event not found on contract: {}", name);
 }
+
+/// events.rs: `PlanCreated { #[topic] plan_id: u64, merchant: Address,
+/// token: Address, amount: i128, period: u64 }`
+#[test]
+fn plan_created_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "plan_created");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "plan_created")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        plan_id
+    );
+
+    let (merchant, token, amount, period): (Address, Address, i128, u64) =
+        TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(merchant, c.merchant);
+    assert_eq!(token, c.token.address);
+    assert_eq!(amount, PRICE);
+    assert_eq!(period, PERIOD);
+}
