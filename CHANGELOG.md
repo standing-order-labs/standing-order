@@ -4,7 +4,11 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+- Tests for keeper state persistence: a missing file starts fresh, a corrupt file fails with an error naming the path, and save/load round trips (`#70`).
+
+### Changed
+- A corrupt keeper state file now fails with an error that names the file and suggests deleting it, instead of a bare JSON parse error (`#70`).
 
 ## [0.2.0] - 2026-12-08
 
