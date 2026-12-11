@@ -4,7 +4,7 @@ A Next.js app (App Router, TypeScript) that presents the project and its live te
 
 ## Live Demo
 
-A deployed instance runs at https://standing-order-six.vercel.app/.
+A deployed instance runs at <https://standing-order-six.vercel.app/>.
 
 ## Run it
 
@@ -16,7 +16,7 @@ cp apps/web/.env.example apps/web/.env.local
 npm run dev -w apps/web
 ```
 
-Open http://localhost:3000.
+Open `http://localhost:3000`.
 
 ## Scripts
 
