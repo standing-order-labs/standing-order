@@ -1867,3 +1867,33 @@ fn subscribed_event_matches_schema() {
     let subscriber: Address = Address::try_from_val(&env, &data).unwrap();
     assert_eq!(subscriber, c.subscriber);
 }
+
+/// events.rs: `Charged { #[topic] sub_id: u64, amount: i128,
+/// charges: u32, next_charge: u64 }`
+#[test]
+fn charged_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "charged");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "charged")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        sub_id
+    );
+
+    let (amount, charges, next_charge): (i128, u32, u64) =
+        TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(amount, PRICE);
+    assert_eq!(charges, 2);
+    assert_eq!(next_charge, START + 2 * PERIOD);
+}
