@@ -148,6 +148,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 16   | `PlanFull`                | `subscribe` when the plan already has `max_subscribers` active subscriptions |
 | 17   | `TokenNotAllowed`         | `create_plan` or `disallow_token` with a token not on the allow-list |
 | 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
+| 19   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
 
 ## Security considerations
 
