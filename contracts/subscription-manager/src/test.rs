@@ -3,7 +3,7 @@
 use soroban_sdk::{
     testutils::{Address as _, Ledger as _},
     token::{StellarAssetClient, TokenClient},
-    Address, Env,
+    Address, Env, IntoVal, Symbol, TryFromVal, Val,
 };
 
 use crate::{
