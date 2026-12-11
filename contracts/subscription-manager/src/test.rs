@@ -1,9 +1,9 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Env, Vec,
+    Address, Env, IntoVal, Val, Vec,
 };
 
 use crate::{
@@ -1591,6 +1591,186 @@ fn allow_list_changes_need_the_admin() {
     env.mock_auths(&[]);
     assert!(c.client.try_disallow_token(&token).is_err());
     assert!(c.client.is_token_allowed(&token));
+}
+
+/// Authorizes exactly one call: `signer` signing `fn_name(args)` on the
+/// subscription manager. Anything else in that call is unauthorized.
+fn sign_as(c: &Ctx, signer: &Address, fn_name: &str, args: Vec<Val>) {
+    c.env.mock_auths(&[MockAuth {
+        address: signer,
+        invoke: &MockAuthInvoke {
+            contract: &c.contract_id,
+            fn_name,
+            args,
+            sub_invokes: &[],
+        },
+    }]);
+}
+
+#[test]
+fn only_the_latest_nominee_can_accept_an_admin_transfer() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let replaced = Address::generate(&env);
+    let nominee = Address::generate(&env);
+    c.client.init_admin(&admin);
+
+    // An initialized admin with no nomination still has nothing to accept.
+    assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
+
+    c.client.nominate_admin(&replaced);
+    c.client.nominate_admin(&nominee);
+
+    // The replaced nominee's signature no longer completes the transfer.
+    sign_as(&c, &replaced, "accept_admin", ().into_val(&env));
+    assert!(c.client.try_accept_admin().is_err());
+    assert_eq!(c.client.get_admin(), Some(admin.clone()));
+    assert_eq!(c.client.get_pending_admin(), Some(nominee.clone()));
+
+    sign_as(&c, &nominee, "accept_admin", ().into_val(&env));
+    c.client.accept_admin();
+    assert_eq!(c.client.get_admin(), Some(nominee.clone()));
+    assert_eq!(c.client.get_pending_admin(), None);
+
+    // The previous admin has lost control of the contract.
+    sign_as(&c, &admin, "pause", ().into_val(&env));
+    assert!(c.client.try_pause().is_err());
+    assert!(!c.client.is_paused());
+    sign_as(
+        &c,
+        &admin,
+        "nominate_admin",
+        (admin.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_nominate_admin(&admin).is_err());
+    assert_eq!(c.client.get_pending_admin(), None);
+}
+
+#[test]
+fn admin_calls_signed_by_another_account_fail_and_change_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let outsider = Address::generate(&env);
+    let token = c.token.address.clone();
+    c.client.init_admin(&admin);
+
+    sign_as(
+        &c,
+        &outsider,
+        "nominate_admin",
+        (outsider.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_nominate_admin(&outsider).is_err());
+    assert_eq!(c.client.get_pending_admin(), None);
+
+    sign_as(&c, &outsider, "pause", ().into_val(&env));
+    assert!(c.client.try_pause().is_err());
+    assert!(!c.client.is_paused());
+
+    sign_as(
+        &c,
+        &outsider,
+        "allow_token",
+        (token.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_allow_token(&token).is_err());
+    assert!(!c.client.is_token_allowed(&token));
+
+    // Put the contract in the opposite state so the reverse calls have
+    // something to undo.
+    env.mock_all_auths();
+    c.client.pause();
+    c.client.allow_token(&token);
+
+    sign_as(&c, &outsider, "unpause", ().into_val(&env));
+    assert!(c.client.try_unpause().is_err());
+    assert!(c.client.is_paused());
+
+    sign_as(
+        &c,
+        &outsider,
+        "disallow_token",
+        (token.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_disallow_token(&token).is_err());
+    assert!(c.client.is_token_allowed(&token));
+
+    assert_eq!(c.client.get_admin(), Some(admin));
+}
+
+#[test]
+fn init_admin_needs_the_new_admins_own_signature() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let outsider = Address::generate(&env);
+
+    sign_as(&c, &outsider, "init_admin", (admin.clone(),).into_val(&env));
+    assert!(c.client.try_init_admin(&admin).is_err());
+    assert_eq!(c.client.get_admin(), None);
+
+    sign_as(&c, &admin, "init_admin", (admin.clone(),).into_val(&env));
+    c.client.init_admin(&admin);
+    assert_eq!(c.client.get_admin(), Some(admin));
+}
+
+#[test]
+fn disallowing_a_token_that_was_never_listed_fails() {
+    let env = Env::default();
+    let c = setup(&env);
+    c.client.init_admin(&Address::generate(&env));
+    let never_listed = Address::generate(&env);
+
+    assert_eq!(
+        c.client.try_disallow_token(&never_listed),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert!(!c.client.is_token_allowed(&never_listed));
+
+    // Listing a different token does not make this one removable.
+    c.client.allow_token(&c.token.address);
+    assert_eq!(
+        c.client.try_disallow_token(&never_listed),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert!(c.client.is_token_allowed(&c.token.address));
+}
+
+#[test]
+fn init_admin_stays_closed_after_an_admin_transfer() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let next_admin = Address::generate(&env);
+    c.client.init_admin(&admin);
+    c.client.nominate_admin(&next_admin);
+    c.client.accept_admin();
+
+    // Neither the old admin nor a fresh address can reset the role.
+    assert_eq!(
+        c.client.try_init_admin(&admin),
+        Err(Ok(Error::AdminAlreadyInitialized))
+    );
+    assert_eq!(
+        c.client.try_init_admin(&Address::generate(&env)),
+        Err(Ok(Error::AdminAlreadyInitialized))
+    );
+    assert_eq!(c.client.get_admin(), Some(next_admin));
+}
+
+/// Clients match on these numbers, so changing one is a breaking change.
+#[test]
+fn admin_error_codes_are_stable() {
+    assert_eq!(Error::AdminAlreadyInitialized as u32, 10);
+    assert_eq!(Error::AdminNotInitialized as u32, 11);
+    assert_eq!(Error::NoPendingAdmin as u32, 12);
+    assert_eq!(Error::ContractPaused as u32, 13);
+    assert_eq!(Error::AlreadyPaused as u32, 14);
+    assert_eq!(Error::NotPaused as u32, 15);
+    assert_eq!(Error::TokenNotAllowed as u32, 17);
+    assert_eq!(Error::TokenAlreadyAllowed as u32, 18);
 }
 
 // ------------------------------------------------------------- re-entrancy
