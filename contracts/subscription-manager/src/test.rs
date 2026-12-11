@@ -1567,6 +1567,50 @@ fn init_admin_needs_the_new_admins_own_signature() {
     assert_eq!(c.client.get_admin(), Some(admin));
 }
 
+#[test]
+fn disallowing_a_token_that_was_never_listed_fails() {
+    let env = Env::default();
+    let c = setup(&env);
+    c.client.init_admin(&Address::generate(&env));
+    let never_listed = Address::generate(&env);
+
+    assert_eq!(
+        c.client.try_disallow_token(&never_listed),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert!(!c.client.is_token_allowed(&never_listed));
+
+    // Listing a different token does not make this one removable.
+    c.client.allow_token(&c.token.address);
+    assert_eq!(
+        c.client.try_disallow_token(&never_listed),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert!(c.client.is_token_allowed(&c.token.address));
+}
+
+#[test]
+fn init_admin_stays_closed_after_an_admin_transfer() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let next_admin = Address::generate(&env);
+    c.client.init_admin(&admin);
+    c.client.nominate_admin(&next_admin);
+    c.client.accept_admin();
+
+    // Neither the old admin nor a fresh address can reset the role.
+    assert_eq!(
+        c.client.try_init_admin(&admin),
+        Err(Ok(Error::AdminAlreadyInitialized))
+    );
+    assert_eq!(
+        c.client.try_init_admin(&Address::generate(&env)),
+        Err(Ok(Error::AdminAlreadyInitialized))
+    );
+    assert_eq!(c.client.get_admin(), Some(next_admin));
+}
+
 // ------------------------------------------------------------- re-entrancy
 
 /// A token that tries to call back into `charge` from inside `transfer_from`,
