@@ -128,6 +128,8 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 ## Error codes
 
+The contract returns the following error codes. The canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](../contracts/subscription-manager/src/errors.rs).
+
 | Code | Name                      | When it is returned                                            |
 | ---- | ------------------------- | -------------------------------------------------------------- |
 | 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
