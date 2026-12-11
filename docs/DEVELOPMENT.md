@@ -50,3 +50,7 @@ See `apps/keeper/README.md` for running it. Never commit `.env`.
 - **`error calling dlltool 'dlltool.exe': program not found` when running `cargo test` on Windows.** You are on the GNU toolchain without MinGW. Either switch to the MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`, which needs the Visual Studio C++ Build Tools), install MSYS2 and put its `mingw64\bin` on your PATH, or run the tests in WSL. GitHub's CI runs the tests on Linux regardless.
 - **`make: command not found` on Windows.** Run the underlying `cargo` commands directly.
 - **Soroban SDK type errors after updating dependencies.** Run `cargo update -p soroban-sdk` and check the SDK's release notes; major SDK bumps can change the contract ABI.
+
+## Documentation checks
+
+Run `npm run docs:links` to verify that relative links in Markdown files resolve, and `npm run test:scripts` to run the checker tests. CI runs both on pull requests that change Markdown.
