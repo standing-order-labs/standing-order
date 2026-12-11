@@ -1838,3 +1838,32 @@ fn plan_deactivated_event_matches_schema() {
     // No non-topic fields: data is the unit value.
     assert_eq!(data, ().into_val(&env));
 }
+
+/// events.rs: `Subscribed { #[topic] sub_id: u64, #[topic] plan_id: u64,
+/// subscriber: Address }`
+#[test]
+fn subscribed_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "subscribed");
+
+    assert_eq!(topics.len(), 3);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "subscribed")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        sub_id
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(2).unwrap()).unwrap(),
+        plan_id
+    );
+
+    let subscriber: Address = Address::try_from_val(&env, &data).unwrap();
+    assert_eq!(subscriber, c.subscriber);
+}
