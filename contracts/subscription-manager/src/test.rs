@@ -1897,3 +1897,28 @@ fn charged_event_matches_schema() {
     assert_eq!(charges, 2);
     assert_eq!(next_charge, START + 2 * PERIOD);
 }
+
+/// events.rs: `Cancelled { #[topic] sub_id: u64 }`
+#[test]
+fn cancelled_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.cancel(&sub_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "cancelled");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "cancelled")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        sub_id
+    );
+
+    // No non-topic fields: data is the unit value.
+    assert_eq!(data, ().into_val(&env));
+}
