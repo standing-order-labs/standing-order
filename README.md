@@ -83,7 +83,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `is_token_allowed` | anyone | Check whether a token is on the allow-list. |
 | `version` | anyone | Return the contract ABI version. |
 
-Errors are listed in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
+Errors are listed in the [error codes table](docs/ARCHITECTURE.md#error-codes); the canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
 
 ## Quickstart
 
