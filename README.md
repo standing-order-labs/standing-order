@@ -13,6 +13,8 @@ Standing Order is an open-source Soroban contract that fills that gap: merchants
 
 **Live on testnet:** contract `CC35ZGUDYXYVX3JLP4WK5SS4WTTY45ZLI6V53YY7DFOTJACCK5BTN56D` (details in [`docs/deployments/testnet.md`](docs/deployments/testnet.md)).
 
+**Live demo:** https://standing-order-six.vercel.app/
+
 ## Why it matters
 
 - **Real demand.** Software subscriptions, creator memberships, rent, payroll and utilities are all recurring payments. Stablecoin rails are only useful for them if renewals can happen without a manual signature each time.
