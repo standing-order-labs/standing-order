@@ -138,6 +138,8 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
 | 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
 | 8    | `PaymentFailed`           | Token `transfer_from` failed (balance or allowance)            |
+| 9    | `PlanAlreadyInactive`     | Plan is already deactivated                                    |
+| 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
 
 ## Security considerations
 
