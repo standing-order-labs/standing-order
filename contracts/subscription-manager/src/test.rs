@@ -1,9 +1,9 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{Address as _, Events, Ledger as _},
     token::{StellarAssetClient, TokenClient},
-    Address, Env,
+    Address, Env, Map, Symbol, TryFromVal, Val, Vec,
 };
 
 use crate::{
@@ -1801,4 +1801,162 @@ mod schedule {
         assert_eq!(sub.charges, 1);
         assert_eq!(sub.next_charge, u64::MAX);
     }
+}
+
+// ----------------------------------------------------------- event schema
+
+/// Locate the event emitted by the given contract with the given name and
+/// return its topics and data for schema assertions.
+///
+/// The contractevent macro publishes the event name (struct name in
+/// snake_case) as the first topic, followed by any topic-marked fields. The
+/// data payload holds all non-topic fields as a Map keyed by field name, or
+/// the void value for events with no data fields.
+fn find_event(env: &Env, contract: &Address, name: &str) -> (Vec<Val>, Val) {
+    let target = Symbol::new(env, name);
+    for (addr, topics, data) in env.events().all().into_iter() {
+        if &addr == contract {
+            if let Some(first) = topics.get(0) {
+                if let Ok(sym) = Symbol::try_from_val(env, &first) {
+                    if sym == target {
+                        return (topics, data);
+                    }
+                }
+            }
+        }
+    }
+    panic!("event not found on contract: {}", name);
+}
+
+fn data_field<T>(env: &Env, data: &Val, name: &str) -> T
+where
+    T: TryFromVal<Env, Val>,
+{
+    let map = Map::<Symbol, Val>::try_from_val(env, data).unwrap();
+    let key = Symbol::new(env, name);
+    T::try_from_val(env, &map.get(key).unwrap()).unwrap()
+}
+
+#[test]
+fn plan_created_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "plan_created");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "plan_created")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        plan_id
+    );
+
+    assert_eq!(data_field::<Address>(&env, &data, "merchant"), c.merchant);
+    assert_eq!(data_field::<Address>(&env, &data, "token"), c.token.address);
+    assert_eq!(data_field::<i128>(&env, &data, "amount"), PRICE);
+    assert_eq!(data_field::<u64>(&env, &data, "period"), PERIOD);
+}
+
+#[test]
+fn plan_deactivated_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.deactivate_plan(&plan_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "plan_deactivated");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "plan_deactivated")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        plan_id
+    );
+
+    assert!(<()>::try_from_val(&env, &data).is_ok());
+}
+
+#[test]
+fn subscribed_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "subscribed");
+
+    assert_eq!(topics.len(), 3);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "subscribed")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        sub_id
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(2).unwrap()).unwrap(),
+        plan_id
+    );
+
+    assert_eq!(data_field::<Address>(&env, &data, "subscriber"), c.subscriber);
+}
+
+#[test]
+fn charged_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "charged");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "charged")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        sub_id
+    );
+
+    assert_eq!(data_field::<i128>(&env, &data, "amount"), PRICE);
+    assert_eq!(data_field::<u32>(&env, &data, "charges"), 2);
+    assert_eq!(
+        data_field::<u64>(&env, &data, "next_charge"),
+        START + 2 * PERIOD
+    );
+}
+
+#[test]
+fn cancelled_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.cancel(&sub_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "cancelled");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "cancelled")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        sub_id
+    );
+
+    assert!(<()>::try_from_val(&env, &data).is_ok());
 }
