@@ -140,6 +140,8 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 8    | `PaymentFailed`           | Token `transfer_from` failed (balance or allowance)            |
 | 9    | `PlanAlreadyInactive`     | Plan is already deactivated                                    |
 | 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
+| 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
+| 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
 
 ## Security considerations
 
