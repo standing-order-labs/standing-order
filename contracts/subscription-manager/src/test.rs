@@ -1756,3 +1756,33 @@ mod schedule {
         assert_eq!(sub.next_charge, u64::MAX);
     }
 }
+
+// ----------------------------------------------------------- event schema
+
+/// Locate the event emitted by `contract` with the given `name` and return
+/// its topics and data for schema assertions.
+///
+/// The `#[contractevent]` macro publishes the event name (derived from the
+/// struct name in `snake_case`) as the first topic, followed by any
+/// `#[topic]`-marked fields. The data payload holds all non-topic fields as
+/// a single value, a tuple, or `()` when the event has no data fields.
+#[allow(dead_code)]
+fn find_event(env: &Env, contract: &Address, name: &str) -> (soroban_sdk::Vec<Val>, Val) {
+    let events = env.events().all();
+    let target = Symbol::new(env, name);
+    let len = events.len();
+    for i in 0..len {
+        if let Some((addr, topics, data)) = events.get(i) {
+            if &addr == contract {
+                if let Some(first) = topics.get(0) {
+                    if let Ok(sym) = Symbol::try_from_val(env, &first) {
+                        if sym == target {
+                            return (topics, data);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    panic!("event not found on contract: {}", name);
+}
