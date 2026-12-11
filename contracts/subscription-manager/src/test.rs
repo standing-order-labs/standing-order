@@ -1188,6 +1188,37 @@ fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
     );
 }
 
+// ------------------------------------------------------ is_due and state
+
+/// A contract with an admin, so tests can pause it, and one subscription.
+fn pausable_with_subscription(c: &Ctx) -> (u64, u64) {
+    c.client.init_admin(&Address::generate(c.env));
+    let plan_id = new_plan(c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    (plan_id, sub_id)
+}
+
+#[test]
+fn is_due_turns_true_exactly_at_next_charge_and_stays_true_until_charged() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (_, sub_id) = pausable_with_subscription(&c);
+    let next_charge = c.client.get_subscription(&sub_id).next_charge;
+
+    env.ledger().set_timestamp(next_charge - 1);
+    assert!(!c.client.is_due(&sub_id));
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::NotDue)));
+
+    env.ledger().set_timestamp(next_charge);
+    assert!(c.client.is_due(&sub_id));
+
+    // Missing several periods does not stop it from being due.
+    env.ledger().set_timestamp(next_charge + 5 * PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    c.client.charge(&sub_id);
+    assert!(!c.client.is_due(&sub_id));
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]
