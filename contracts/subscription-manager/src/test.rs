@@ -174,6 +174,34 @@ fn subscribe_pays_first_period_immediately() {
 }
 
 #[test]
+fn subscribe_rejects_a_second_active_subscription_to_the_same_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.subscribe(&c.subscriber, &plan_id);
+
+    assert_eq!(
+        c.client.try_subscribe(&c.subscriber, &plan_id),
+        Err(Ok(Error::DuplicateActiveSubscription))
+    );
+}
+
+#[test]
+fn subscribe_allows_the_same_subscriber_on_different_plans() {
+    let env = Env::default();
+    let c = setup(&env);
+    let first_plan = new_plan(&c);
+    let second_plan = new_plan(&c);
+
+    let first_sub = c.client.subscribe(&c.subscriber, &first_plan);
+    let second_sub = c.client.subscribe(&c.subscriber, &second_plan);
+
+    assert_ne!(first_sub, second_sub);
+    assert_eq!(c.client.active_subscriber_count(&first_plan), 1);
+    assert_eq!(c.client.active_subscriber_count(&second_plan), 1);
+}
+
+#[test]
 fn subscribe_unknown_plan_fails() {
     let env = Env::default();
     let c = setup(&env);
@@ -661,6 +689,20 @@ fn cancel_twice_fails() {
     );
 }
 
+#[test]
+fn cancel_allows_resubscribing_to_the_same_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let first_sub = c.client.subscribe(&c.subscriber, &plan_id);
+
+    c.client.cancel(&first_sub);
+    let second_sub = c.client.subscribe(&c.subscriber, &plan_id);
+
+    assert_ne!(first_sub, second_sub);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+}
+
 // ------------------------------------------------------------ subscriber cap
 
 /// A funded subscriber who has approved the contract.
@@ -950,7 +992,8 @@ fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
 
     let plan_id = new_plan(&c);
     let sub1 = c.client.subscribe(&c.subscriber, &plan_id);
-    let sub2 = c.client.subscribe(&c.subscriber, &plan_id);
+    let second_subscriber = funded_subscriber(&c);
+    let sub2 = c.client.subscribe(&second_subscriber, &plan_id);
     advance(c.env, PERIOD);
     assert!(c.client.is_due(&sub2));
 
@@ -1093,6 +1136,8 @@ fn list_subscriptions_paginates_partial_and_out_of_range_pages() {
     let c = setup(&env);
     let plan1 = new_plan(&c);
     let plan2 = new_plan(&c);
+    let plan3 = new_plan(&c);
+    let plan4 = new_plan(&c);
 
     let other = Address::generate(c.env);
     c.token_admin.mint(&other, &(PRICE * 2));
@@ -1100,8 +1145,8 @@ fn list_subscriptions_paginates_partial_and_out_of_range_pages() {
     let s1 = c.client.subscribe(&c.subscriber, &plan1);
     let s2 = c.client.subscribe(&c.subscriber, &plan2);
     let _other_sub = c.client.subscribe(&other, &plan1);
-    let s4 = c.client.subscribe(&c.subscriber, &plan1);
-    let s5 = c.client.subscribe(&c.subscriber, &plan2);
+    let s4 = c.client.subscribe(&c.subscriber, &plan3);
+    let s5 = c.client.subscribe(&c.subscriber, &plan4);
 
     // Cancelled subscriptions remain in the index in creation order.
     c.client.cancel(&s2);
@@ -1149,6 +1194,7 @@ fn subscriptions_of_index_survives_ttl_extension() {
     let env = Env::default();
     let c = setup(&env);
     let plan_id = new_plan(&c);
+    let second_plan_id = new_plan(&c);
 
     env.ledger().with_mut(|l| l.sequence_number = 1_000);
     let s1 = c.client.subscribe(&c.subscriber, &plan_id);
@@ -1189,7 +1235,7 @@ fn subscriptions_of_index_survives_ttl_extension() {
     // Advance another 16 days and write a second subscription: index survives and extends again.
     env.ledger()
         .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
-    let s2 = c.client.subscribe(&c.subscriber, &plan_id);
+    let s2 = c.client.subscribe(&c.subscriber, &second_plan_id);
 
     let after_write_ttl = env.as_contract(&c.contract_id, || {
         env.storage()

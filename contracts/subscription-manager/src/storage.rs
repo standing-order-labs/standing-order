@@ -187,6 +187,32 @@ pub fn add_subscription_of(env: &Env, subscriber: &Address, sub_id: u64) {
         .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
+/// Active subscription for this exact subscriber/plan pair, if any.
+pub fn get_active_subscription(env: &Env, subscriber: &Address, plan_id: u64) -> Option<u64> {
+    let key = DataKey::ActiveSubscription(subscriber.clone(), plan_id);
+    let sub_id: Option<u64> = env.storage().persistent().get(&key);
+    if sub_id.is_some() {
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    sub_id
+}
+
+pub fn set_active_subscription(env: &Env, subscriber: &Address, plan_id: u64, sub_id: u64) {
+    let key = DataKey::ActiveSubscription(subscriber.clone(), plan_id);
+    env.storage().persistent().set(&key, &sub_id);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+pub fn clear_active_subscription(env: &Env, subscriber: &Address, plan_id: u64) {
+    env.storage()
+        .persistent()
+        .remove(&DataKey::ActiveSubscription(subscriber.clone(), plan_id));
+}
+
 pub fn get_plans_of(env: &Env, merchant: &Address) -> Vec<u64> {
     let key = DataKey::PlansOf(merchant.clone());
     match env.storage().persistent().get::<_, Vec<u64>>(&key) {

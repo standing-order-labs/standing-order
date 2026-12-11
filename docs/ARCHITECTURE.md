@@ -50,6 +50,17 @@ A merchant can limit how many **active** subscriptions a plan accepts with `set_
 - **Lowering the cap** below the current count never cancels anyone. Existing subscriptions keep being charged; new subscriptions are refused until enough subscribers cancel.
 - Changes emit a `MaxSubscribersSet { plan_id, max_subscribers }` event.
 
+## Duplicate active subscriptions
+
+Each subscriber can have one active subscription for a given plan. Before collecting
+payment, `subscribe` checks the persistent
+`ActiveSubscription(subscriber, plan_id)` index. If an active entry exists, the
+call returns `DuplicateActiveSubscription` (error code `20`).
+
+The restriction is scoped to the exact subscriber/plan pair, so a subscriber can
+still subscribe to other plans. `cancel` removes the index entry, allowing the
+subscriber to subscribe to that plan again.
+
 ## Payment flow
 
 1. `subscribe` calls `token.transfer(subscriber, merchant, amount)` under the subscriber's authorization. If the plan has a free trial, `subscribe` moves no funds and the first payment is pulled by `charge` when the trial ends.
@@ -81,6 +92,7 @@ A merchant can limit how many **active** subscriptions a plan accepts with `set_
 | `Plan(plan_id)`    | persistent | `Plan`         | TTL extended on read/write                         |
 | `Sub(sub_id)`      | persistent | `Subscription` | TTL extended on read/write                         |
 | `SubscriptionsOf(subscriber)` | persistent | `Vec<u64>`    | Ordered list of `sub_id`s for `subscriber`; TTL extended on read/write |
+| `ActiveSubscription(subscriber, plan_id)` | persistent | `u64` | Current active subscription id; removed on cancellation |
 | `PlansOf(merchant)`          | persistent | `Vec<u64>`     | Ordered list of `plan_id`s created by `merchant`; TTL extended on read/write |
 
 TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
@@ -151,6 +163,7 @@ The contract returns the following error codes. The canonical definitions live i
 | 17   | `TokenNotAllowed`         | `create_plan` or `disallow_token` with a token not on the allow-list |
 | 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
 | 19   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
+| 20   | `DuplicateActiveSubscription` | Subscriber already has an active subscription to the plan     |
 
 ## Security considerations
 

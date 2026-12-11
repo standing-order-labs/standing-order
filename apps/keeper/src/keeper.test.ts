@@ -23,21 +23,42 @@ class FakeChain implements KeeperChain {
   latest = 0;
   events: KeeperEvent[] = [];
   due = new Set<string>();
+  failIsDue = new Set<string>();
+  failCharge = new Set<string>();
+  isDueCalls: string[] = [];
+  chargeCalls: string[] = [];
   charged: string[] = [];
 
   async latestLedger(): Promise<number> {
     return this.latest;
   }
   async getEvents(fromLedger: number, toLedger: number): Promise<EventPage> {
-    const events = this.events.filter((e) => e.ledger >= fromLedger && e.ledger <= toLedger);
+    const seen = new Set<string>();
+    const events = this.events.filter((e) => {
+      if (e.ledger < fromLedger || e.ledger > toLedger || seen.has(e.id)) {
+        return false;
+      }
+      seen.add(e.id);
+      return true;
+    });
     return { events, latestLedger: this.latest };
   }
   async isDue(subId: bigint): Promise<boolean> {
-    return this.due.has(subId.toString());
+    const id = subId.toString();
+    this.isDueCalls.push(id);
+    if (this.failIsDue.has(id)) {
+      throw new Error(`isDue failed for ${id}`);
+    }
+    return this.due.has(id);
   }
   async charge(subId: bigint): Promise<string> {
-    this.charged.push(subId.toString());
-    return `tx-${subId}`;
+    const id = subId.toString();
+    this.chargeCalls.push(id);
+    if (this.failCharge.has(id)) {
+      throw new Error(`charge failed for ${id}`);
+    }
+    this.charged.push(id);
+    return `tx-${id}`;
   }
 }
 
@@ -92,6 +113,112 @@ describe("keeper event ingestion", () => {
     await tick(chain, state, mkCfg(), silent);
     assert.deepEqual(state.candidates, ["2"]);
     assert.deepEqual(chain.charged, ["2"]);
+  });
+});
+
+describe("keeper tick charging", () => {
+  it("checks every candidate and charges only the due subscriptions", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due.add("1");
+    chain.due.add("3");
+    const state: KeeperState = {
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2", "3"],
+    };
+
+    const result = await tick(chain, state, mkCfg(), silent);
+
+    assert.deepEqual(result, {
+      checked: 3,
+      due: 2,
+      charged: 2,
+      failed: 0,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.isDueCalls, ["1", "2", "3"]);
+    assert.deepEqual(chain.chargeCalls, ["1", "3"]);
+    assert.deepEqual(chain.charged, ["1", "3"]);
+  });
+
+  it("does not charge due subscriptions in dry-run mode", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due.add("1");
+    chain.due.add("2");
+    const state: KeeperState = {
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2"],
+    };
+
+    const result = await tick(chain, state, mkCfg({ dryRun: true }), silent);
+
+    assert.deepEqual(result, {
+      checked: 2,
+      due: 2,
+      charged: 0,
+      failed: 0,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.isDueCalls, ["1", "2"]);
+    assert.deepEqual(chain.chargeCalls, []);
+    assert.deepEqual(chain.charged, []);
+  });
+
+  it("stops after the configured number of successful charges", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due = new Set(["1", "2", "3", "4"]);
+    const state: KeeperState = {
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2", "3", "4"],
+    };
+
+    const result = await tick(chain, state, mkCfg({ maxChargesPerTick: 2 }), silent);
+
+    assert.deepEqual(result, {
+      checked: 2,
+      due: 2,
+      charged: 2,
+      failed: 0,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.isDueCalls, ["1", "2"]);
+    assert.deepEqual(chain.chargeCalls, ["1", "2"]);
+    assert.deepEqual(chain.charged, ["1", "2"]);
+  });
+
+  it("continues after isDue and charge failures", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due = new Set(["1", "2", "3", "4", "5"]);
+    chain.failIsDue.add("2");
+    chain.failCharge.add("3");
+    const state: KeeperState = {
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2", "3", "4", "5"],
+    };
+
+    const result = await tick(chain, state, mkCfg(), silent);
+
+    assert.deepEqual(result, {
+      checked: 5,
+      due: 4,
+      charged: 3,
+      failed: 2,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.isDueCalls, ["1", "2", "3", "4", "5"]);
+    assert.deepEqual(chain.chargeCalls, ["1", "3", "4", "5"]);
+    assert.deepEqual(chain.charged, ["1", "4", "5"]);
   });
 });
 

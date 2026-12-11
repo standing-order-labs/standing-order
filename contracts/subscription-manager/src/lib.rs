@@ -266,6 +266,9 @@ impl SubscriptionManager {
         if !plan.active {
             return Err(Error::PlanInactive);
         }
+        if storage::get_active_subscription(&env, &subscriber, plan_id).is_some() {
+            return Err(Error::DuplicateActiveSubscription);
+        }
         let active_subs = storage::active_subs(&env, plan_id);
         if let Some(max) = plan.max_subscribers {
             if active_subs >= max {
@@ -304,6 +307,7 @@ impl SubscriptionManager {
         };
         storage::set_sub(&env, sub_id, &sub);
         storage::add_subscription_of(&env, &sub.subscriber, sub_id);
+        storage::set_active_subscription(&env, &sub.subscriber, plan_id, sub_id);
         storage::set_active_subs(&env, plan_id, active_subs.saturating_add(1));
 
         events::Subscribed {
@@ -327,6 +331,7 @@ impl SubscriptionManager {
         storage::extend_instance(&env);
         sub.status = SubscriptionStatus::Cancelled;
         storage::set_sub(&env, sub_id, &sub);
+        storage::clear_active_subscription(&env, &sub.subscriber, sub.plan_id);
         let active_subs = storage::active_subs(&env, sub.plan_id);
         storage::set_active_subs(&env, sub.plan_id, active_subs.saturating_sub(1));
         events::Cancelled { sub_id }.publish(&env);
