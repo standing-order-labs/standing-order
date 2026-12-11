@@ -1,9 +1,9 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{Address as _, Events, Ledger as _},
     token::{StellarAssetClient, TokenClient},
-    Address, Env, IntoVal, Symbol, TryFromVal, Val,
+    Address, Env, Symbol, TryFromVal, Val,
 };
 
 use crate::{
@@ -1836,7 +1836,7 @@ fn plan_deactivated_event_matches_schema() {
     );
 
     // No non-topic fields: data is the unit value.
-    assert_eq!(data, ().into_val(&env));
+    assert!(<()>::try_from_val(&env, &data).is_ok());
 }
 
 /// events.rs: `Subscribed { #[topic] sub_id: u64, #[topic] plan_id: u64,
@@ -1920,5 +1920,5 @@ fn cancelled_event_matches_schema() {
     );
 
     // No non-topic fields: data is the unit value.
-    assert_eq!(data, ().into_val(&env));
+    assert!(<()>::try_from_val(&env, &data).is_ok());
 }
