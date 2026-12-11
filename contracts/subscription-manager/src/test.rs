@@ -1814,3 +1814,27 @@ fn plan_created_event_matches_schema() {
     assert_eq!(amount, PRICE);
     assert_eq!(period, PERIOD);
 }
+
+/// events.rs: `PlanDeactivated { #[topic] plan_id: u64 }`
+#[test]
+fn plan_deactivated_event_matches_schema() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.deactivate_plan(&plan_id);
+
+    let (topics, data) = find_event(&env, &c.contract_id, "plan_deactivated");
+
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(&env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(&env, "plan_deactivated")
+    );
+    assert_eq!(
+        u64::try_from_val(&env, &topics.get(1).unwrap()).unwrap(),
+        plan_id
+    );
+
+    // No non-topic fields: data is the unit value.
+    assert_eq!(data, ().into_val(&env));
+}
