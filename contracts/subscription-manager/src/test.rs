@@ -1219,6 +1219,34 @@ fn is_due_turns_true_exactly_at_next_charge_and_stays_true_until_charged() {
     assert!(!c.client.is_due(&sub_id));
 }
 
+#[test]
+fn a_subscription_that_falls_due_while_paused_is_due_right_after_unpause() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (_, sub_id) = pausable_with_subscription(&c);
+
+    // Paused before the period ends, then the period passes while paused.
+    c.client.pause();
+    assert!(!c.client.is_due(&sub_id));
+    advance(&env, PERIOD);
+    assert!(!c.client.is_due(&sub_id));
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::ContractPaused)));
+    // Unknown ids stay false while paused too.
+    assert!(!c.client.is_due(&999));
+
+    c.client.unpause();
+    assert!(c.client.is_due(&sub_id));
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+
+    // A second pause and unpause round trip behaves the same way.
+    advance(&env, PERIOD);
+    c.client.pause();
+    assert!(!c.client.is_due(&sub_id));
+    c.client.unpause();
+    assert!(c.client.is_due(&sub_id));
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]
