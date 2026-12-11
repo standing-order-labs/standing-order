@@ -189,4 +189,11 @@ npm run dev -w apps/keeper -- --force-backfill  # re-run bootstrap scan
 
 ### Tests
 
-`apps/keeper/src/keeper.test.ts` covers event ingestion, duplicate events, cancellation, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency, using an in-memory `FakeChain`.
+Run the keeper tests and type check from the repository root:
+
+```bash
+npm test -w apps/keeper
+npm run typecheck -w apps/keeper
+```
+
+`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
