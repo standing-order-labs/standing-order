@@ -1268,6 +1268,31 @@ fn a_subscription_cancelled_while_paused_is_never_due_again() {
     );
 }
 
+#[test]
+fn a_deactivated_plan_stays_not_due_and_other_plans_are_unaffected() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (plan_id, sub_id) = pausable_with_subscription(&c);
+    let other_plan = new_plan(&c);
+    let other_sub = c.client.subscribe(&c.subscriber, &other_plan);
+    advance(&env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+
+    c.client.deactivate_plan(&plan_id);
+    assert!(!c.client.is_due(&sub_id));
+    // The same subscriber's subscription on another plan is still due.
+    assert!(c.client.is_due(&other_sub));
+
+    // A pause and unpause does not bring the deactivated plan back.
+    c.client.pause();
+    c.client.unpause();
+    advance(&env, PERIOD);
+    assert!(!c.client.is_due(&sub_id));
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PlanInactive)));
+    assert!(c.client.is_due(&other_sub));
+    c.client.charge(&other_sub);
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]
