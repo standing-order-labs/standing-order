@@ -1,31 +1,15 @@
 import { StellarChain, type KeeperChain } from "./chain.js";
-import { loadConfig, type Config } from "./config.js";
+import { parseFlags } from "./cli.js";
+import { loadConfig } from "./config.js";
 import { reconcile, tick } from "./keeper.js";
 import { logger } from "./logger.js";
 import { loadState, saveState } from "./state.js";
 import { errorMessage, sleep } from "./util.js";
 
-interface CliFlags {
-  once: boolean;
-  reconcile: boolean;
-  forceBackfill: boolean;
-  statePath: string;
-}
-
-function parseFlags(argv: string[], cfg: Config): CliFlags {
-  const statePath =
-    process.env["KEEPER_STATE_PATH"]?.trim() || `${process.cwd()}/.keeper-state.json`;
-  return {
-    once: argv.includes("--once"),
-    reconcile: argv.includes("--reconcile"),
-    forceBackfill: argv.includes("--force-backfill"),
-    statePath,
-  };
-}
-
 async function main(): Promise<void> {
   const cfg = loadConfig();
-  const flags = parseFlags(process.argv.slice(2), cfg);
+  const flags = parseFlags(process.argv.slice(2));
+  const effectiveDryRun = flags.dryRun || cfg.dryRun;
   const chain = new StellarChain(cfg);
 
   let stopping = false;
@@ -40,7 +24,7 @@ async function main(): Promise<void> {
   logger.info("keeper started", {
     contract: cfg.contractId,
     keeper: chain.publicKey,
-    dryRun: cfg.dryRun,
+    dryRun: effectiveDryRun,
     once: flags.once,
     cursor: state.cursor,
     candidates: state.candidates.length,
@@ -54,7 +38,7 @@ async function main(): Promise<void> {
 
   do {
     try {
-      const result = await tick(chain, state, cfg, logger, {
+      const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
         forceBackfill: flags.forceBackfill,
       });
       await saveState(flags.statePath, state);
