@@ -1485,6 +1485,21 @@ fn extreme_offsets_return_empty_pages_without_overflow() {
     assert!(c.client.list_subscriptions(&who, &3, &u32::MAX).is_empty());
 }
 
+/// Neither list caps `limit`: a single call returns the whole index. If a
+/// cap is ever added, this test is the place to assert it.
+#[test]
+fn list_limits_are_not_capped() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plans = merchant_with_plans(&c, 30);
+    let (who, subs) = subscriber_with_subscriptions(&c, 30);
+
+    assert_eq!(c.client.list_plans(&c.merchant, &0, &u32::MAX), plans);
+    assert_eq!(c.client.list_plans(&c.merchant, &0, &30), plans);
+    assert_eq!(c.client.list_subscriptions(&who, &0, &u32::MAX), subs);
+    assert_eq!(c.client.list_subscriptions(&who, &0, &30), subs);
+}
+
 // ---------------------------------------------------------- token allow-list
 
 #[test]
