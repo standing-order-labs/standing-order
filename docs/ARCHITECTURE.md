@@ -130,25 +130,6 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 | Code | Name                      | Meaning                                                        |
 | ---- | ------------------------- | -------------------------------------------------------------- |
-| 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
-| 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS`                  |
-| 3    | `PlanNotFound`            | No plan exists for the given id                                |
-| 4    | `PlanInactive`            | Plan was deactivated by its merchant                           |
-| 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |
-| 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
-| 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
-| 8    | `PaymentFailed`           | Token `transfer_from` failed (balance or allowance)            |
-| 9    | `PlanAlreadyInactive`     | Plan is already deactivated                                    |
-| 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
-| 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
-| 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
-| 13   | `ContractPaused`          | `create_plan`, `subscribe`, or `charge` called while paused    |
-| 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
-| 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
-| 16   | `PlanFull`                | `subscribe` when the plan already has `max_subscribers` active subscriptions |
-| 17   | `TokenNotAllowed`         | `create_plan` or `disallow_token` with a token not on the allow-list |
-| 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
-| 19   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
 
 ## Security considerations
 
