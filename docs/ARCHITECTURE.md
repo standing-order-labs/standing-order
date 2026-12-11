@@ -142,6 +142,8 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
 | 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
 | 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
+| 13   | `ContractPaused`          | `create_plan`, `subscribe`, or `charge` called while paused    |
+| 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 
 ## Security considerations
 
