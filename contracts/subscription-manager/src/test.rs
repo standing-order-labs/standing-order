@@ -1498,6 +1498,75 @@ fn only_the_latest_nominee_can_accept_an_admin_transfer() {
     assert_eq!(c.client.get_pending_admin(), None);
 }
 
+#[test]
+fn admin_calls_signed_by_another_account_fail_and_change_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let outsider = Address::generate(&env);
+    let token = c.token.address.clone();
+    c.client.init_admin(&admin);
+
+    sign_as(
+        &c,
+        &outsider,
+        "nominate_admin",
+        (outsider.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_nominate_admin(&outsider).is_err());
+    assert_eq!(c.client.get_pending_admin(), None);
+
+    sign_as(&c, &outsider, "pause", ().into_val(&env));
+    assert!(c.client.try_pause().is_err());
+    assert!(!c.client.is_paused());
+
+    sign_as(
+        &c,
+        &outsider,
+        "allow_token",
+        (token.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_allow_token(&token).is_err());
+    assert!(!c.client.is_token_allowed(&token));
+
+    // Put the contract in the opposite state so the reverse calls have
+    // something to undo.
+    env.mock_all_auths();
+    c.client.pause();
+    c.client.allow_token(&token);
+
+    sign_as(&c, &outsider, "unpause", ().into_val(&env));
+    assert!(c.client.try_unpause().is_err());
+    assert!(c.client.is_paused());
+
+    sign_as(
+        &c,
+        &outsider,
+        "disallow_token",
+        (token.clone(),).into_val(&env),
+    );
+    assert!(c.client.try_disallow_token(&token).is_err());
+    assert!(c.client.is_token_allowed(&token));
+
+    assert_eq!(c.client.get_admin(), Some(admin));
+}
+
+#[test]
+fn init_admin_needs_the_new_admins_own_signature() {
+    let env = Env::default();
+    let c = setup(&env);
+    let admin = Address::generate(&env);
+    let outsider = Address::generate(&env);
+
+    sign_as(&c, &outsider, "init_admin", (admin.clone(),).into_val(&env));
+    assert!(c.client.try_init_admin(&admin).is_err());
+    assert_eq!(c.client.get_admin(), None);
+
+    sign_as(&c, &admin, "init_admin", (admin.clone(),).into_val(&env));
+    c.client.init_admin(&admin);
+    assert_eq!(c.client.get_admin(), Some(admin));
+}
+
 // ------------------------------------------------------------- re-entrancy
 
 /// A token that tries to call back into `charge` from inside `transfer_from`,
