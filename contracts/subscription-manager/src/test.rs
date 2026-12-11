@@ -1611,6 +1611,19 @@ fn init_admin_stays_closed_after_an_admin_transfer() {
     assert_eq!(c.client.get_admin(), Some(next_admin));
 }
 
+/// Clients match on these numbers, so changing one is a breaking change.
+#[test]
+fn admin_error_codes_are_stable() {
+    assert_eq!(Error::AdminAlreadyInitialized as u32, 10);
+    assert_eq!(Error::AdminNotInitialized as u32, 11);
+    assert_eq!(Error::NoPendingAdmin as u32, 12);
+    assert_eq!(Error::ContractPaused as u32, 13);
+    assert_eq!(Error::AlreadyPaused as u32, 14);
+    assert_eq!(Error::NotPaused as u32, 15);
+    assert_eq!(Error::TokenNotAllowed as u32, 17);
+    assert_eq!(Error::TokenAlreadyAllowed as u32, 18);
+}
+
 // ------------------------------------------------------------- re-entrancy
 
 /// A token that tries to call back into `charge` from inside `transfer_from`,
