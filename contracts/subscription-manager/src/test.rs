@@ -1094,6 +1094,27 @@ fn a_subscription_that_falls_due_while_paused_is_due_right_after_unpause() {
     assert!(c.client.is_due(&sub_id));
 }
 
+#[test]
+fn a_subscription_cancelled_while_paused_is_never_due_again() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (_, sub_id) = pausable_with_subscription(&c);
+    advance(&env, PERIOD);
+
+    c.client.pause();
+    c.client.cancel(&sub_id);
+    assert!(!c.client.is_due(&sub_id));
+
+    c.client.unpause();
+    assert!(!c.client.is_due(&sub_id));
+    advance(&env, 3 * PERIOD);
+    assert!(!c.client.is_due(&sub_id));
+    assert_eq!(
+        c.client.try_charge(&sub_id),
+        Err(Ok(Error::SubscriptionNotActive))
+    );
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]
