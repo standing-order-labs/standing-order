@@ -9,6 +9,7 @@ No changes yet.
 ## [0.2.0] - 2026-12-08
 
 ### Added
+
 - Admin role and emergency controls: two-step admin transfer, pause/unpause, and admin-authorized token allow-list management (`#38`, `#50`).
 - Per-plan subscriber caps and active-subscriber counting, plus paginated merchant and subscriber indexes (`#44`, `#45`, `#36`).
 - Free-trial support for plans, including trial schedules and existing-subscription behavior (`#43`).
@@ -23,6 +24,7 @@ No changes yet.
 ## [0.1.0] - 2026-10-09
 
 ### Added
+
 - `subscription-manager` contract: plans, subscriptions, permissionless `charge`, cancellation.
 - Unit tests, CI, build/deploy scripts.
 - Architecture and roadmap documentation.
