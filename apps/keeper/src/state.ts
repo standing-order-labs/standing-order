@@ -26,23 +26,41 @@ export const EMPTY_STATE: KeeperState = {
   candidates: [],
 };
 
+function invalidState(path: string, err: unknown): Error {
+  const reason = err instanceof Error ? err.message : String(err);
+  return new Error(
+    `Invalid keeper state file ${path}: ${reason}. Delete the file to start fresh.`,
+    { cause: err },
+  );
+}
+
 export async function loadState(path: string): Promise<KeeperState> {
+  let raw: string;
   try {
-    const raw = await fs.readFile(path, "utf8");
-    const parsed = JSON.parse(raw) as Partial<KeeperState>;
-    return {
-      cursor: typeof parsed.cursor === "number" ? parsed.cursor : -1,
-      lastEventId: typeof parsed.lastEventId === "string" ? parsed.lastEventId : null,
-      candidates: Array.isArray(parsed.candidates)
-        ? parsed.candidates.filter((c): c is string => typeof c === "string")
-        : [],
-    };
+    raw = await fs.readFile(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return { ...EMPTY_STATE };
+      return { ...EMPTY_STATE, candidates: [] };
     }
     throw err;
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw invalidState(path, err);
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw invalidState(path, new Error("the file does not contain a JSON object"));
+  }
+  const state = parsed as Partial<KeeperState>;
+  return {
+    cursor: typeof state.cursor === "number" ? state.cursor : -1,
+    lastEventId: typeof state.lastEventId === "string" ? state.lastEventId : null,
+    candidates: Array.isArray(state.candidates)
+      ? state.candidates.filter((c): c is string => typeof c === "string")
+      : [],
+  };
 }
 
 export async function saveState(path: string, state: KeeperState): Promise<void> {
