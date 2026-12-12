@@ -45,3 +45,7 @@ jobs:
           file: apps/keeper/Dockerfile
           push: false
           tags: standing-order-keeper:ci
+          # Reuse layers between runs: the npm ci layers only rebuild when a
+          # manifest or the lockfile changes.
+          cache-from: type=gha,scope=keeper-image
+          cache-to: type=gha,scope=keeper-image,mode=max
