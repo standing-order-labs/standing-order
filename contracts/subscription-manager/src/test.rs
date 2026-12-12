@@ -210,22 +210,20 @@ fn subscribe_with_approval_pays_and_grants_future_allowance_under_one_auth() {
     let allowance = PRICE * 2;
     c.token_admin.mint(&subscriber, &(PRICE * 3));
 
-    let sub_id = c.client.subscribe_with_approval(
-        &subscriber,
-        &plan_id,
-        &allowance,
-        &APPROVE_UNTIL,
-    );
+    let sub_id =
+        c.client
+            .subscribe_with_approval(&subscriber, &plan_id, &allowance, &APPROVE_UNTIL);
+
+    // The manager call and both token calls share one subscriber authorization.
+    // Capture it before subsequent token reads replace the test host's auth log.
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, subscriber);
 
     assert_eq!(sub_id, 1);
     assert_eq!(c.token.balance(&subscriber), PRICE * 2);
     assert_eq!(c.token.balance(&c.merchant), PRICE);
     assert_eq!(c.token.allowance(&subscriber, &c.contract_id), allowance);
-
-    // The manager call and both token calls share one subscriber authorization.
-    let auths = env.auths();
-    assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, subscriber);
 }
 
 #[test]
@@ -246,12 +244,8 @@ fn subscribe_with_approval_rejects_unknown_plan_before_approving_or_writing_stat
     c.token_admin.mint(&subscriber, &PRICE);
 
     assert_eq!(
-        c.client.try_subscribe_with_approval(
-            &subscriber,
-            &7,
-            &PRICE,
-            &APPROVE_UNTIL,
-        ),
+        c.client
+            .try_subscribe_with_approval(&subscriber, &7, &PRICE, &APPROVE_UNTIL,),
         Err(Ok(Error::PlanNotFound))
     );
     assert_eq!(c.client.subscription_count(), 0);
@@ -297,12 +291,9 @@ fn subscribe_with_approval_reverts_approval_and_subscription_when_first_payment_
     let initial_balance = PRICE - 1;
     c.token_admin.mint(&subscriber, &initial_balance);
 
-    let result = c.client.try_subscribe_with_approval(
-        &subscriber,
-        &plan_id,
-        &PRICE,
-        &APPROVE_UNTIL,
-    );
+    let result =
+        c.client
+            .try_subscribe_with_approval(&subscriber, &plan_id, &PRICE, &APPROVE_UNTIL);
     assert!(result.is_err());
 
     // The failed transaction rolls back the approval as well as all contract state.
@@ -2041,7 +2032,7 @@ mod schedule {
     use proptest::prelude::*;
     use soroban_sdk::{testutils::Ledger as _, Env};
 
-    use super::{advance, allow_test_token, new_plan, setup, PERIOD, PRICE};
+    use super::{advance, allow_test_token, new_plan, setup, APPROVE_UNTIL, PERIOD, PRICE};
     use crate::{next_charge_after, Error, MIN_PERIOD_SECS};
 
     /// Periods from the minimum up to about 100 years.
@@ -2163,6 +2154,26 @@ mod schedule {
             Err(Ok(Error::ScheduleOverflow))
         );
         assert_eq!(c.token.balance(&c.subscriber), PRICE * 10);
+        assert_eq!(c.client.subscription_count(), 0);
+    }
+
+    #[test]
+    fn combined_subscription_refuses_an_overflowing_schedule_before_approval() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        let allowance_before = c.token.allowance(&c.subscriber, &c.contract_id);
+        env.ledger().set_timestamp(u64::MAX - PERIOD + 1);
+
+        assert_eq!(
+            c.client
+                .try_subscribe_with_approval(&c.subscriber, &plan_id, &PRICE, &APPROVE_UNTIL,),
+            Err(Ok(Error::ScheduleOverflow))
+        );
+        assert_eq!(
+            c.token.allowance(&c.subscriber, &c.contract_id),
+            allowance_before
+        );
         assert_eq!(c.client.subscription_count(), 0);
     }
 
