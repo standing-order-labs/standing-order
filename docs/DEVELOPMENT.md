@@ -17,6 +17,15 @@ cargo test --workspace
 
 `make check` runs the same commands if `make` is installed. On Windows you can run the three commands directly.
 
+## Markdown
+
+The Markdown lint workflow runs on pull requests that change Markdown files. Run
+the same check locally from the repository root:
+
+```bash
+npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules" "#target"
+```
+
 ## Building and deploying
 
 ```bash

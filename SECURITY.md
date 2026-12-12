@@ -15,7 +15,7 @@ Standing Order is **pre-audit and testnet only**. Please do not use it with real
 
 Please report vulnerabilities **privately**, not as public issues:
 
-- Use GitHub's private advisory form: https://github.com/standing-order-labs/standing-order/security/advisories/new
+- Use [GitHub's private advisory form](https://github.com/standing-order-labs/standing-order/security/advisories/new).
 
 Please include:
 

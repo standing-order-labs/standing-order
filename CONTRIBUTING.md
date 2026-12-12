@@ -22,11 +22,13 @@ cargo test --workspace
 1. Fork the repo and create a branch: `feat/<short-name>` or `fix/<short-name>`.
 2. Make your change with tests.
 3. Run the full check locally:
+
    ```bash
    cargo fmt --all
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    ```
+
 4. Commit using [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
 5. Open a PR using the template and link the issue with `Closes #<n>`.
 
