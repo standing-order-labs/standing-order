@@ -398,10 +398,7 @@ impl SubscriptionManager {
     /// A failed or not-due item is recorded with its contract error code and
     /// does not prevent later items from being attempted. An oversized batch is
     /// rejected before any item is processed.
-    pub fn charge_many(
-        env: Env,
-        sub_ids: Vec<u64>,
-    ) -> Result<Vec<ChargeManyResult>, Error> {
+    pub fn charge_many(env: Env, sub_ids: Vec<u64>) -> Result<Vec<ChargeManyResult>, Error> {
         if sub_ids.len() > MAX_CHARGE_MANY {
             return Err(Error::BatchTooLarge);
         }
