@@ -44,8 +44,23 @@ jobs:
           context: .
           file: apps/keeper/Dockerfile
           push: false
+          load: true
           tags: standing-order-keeper:ci
           # Reuse layers between runs: the npm ci layers only rebuild when a
           # manifest or the lockfile changes.
           cache-from: type=gha,scope=keeper-image
           cache-to: type=gha,scope=keeper-image,mode=max
+      - name: Check the image starts
+        # With no configuration the keeper must load its code and dependencies,
+        # then stop on the first missing setting. Any other failure (a missing
+        # module, a broken entrypoint) fails the job.
+        run: |
+          if out=$(docker run --rm standing-order-keeper:ci --once 2>&1); then
+            echo "expected the keeper to stop on missing configuration:"
+            echo "$out"
+            exit 1
+          fi
+          echo "$out"
+          grep -q "Missing required environment variable" <<<"$out"
+      - name: Check the image runs as the node user
+        run: test "$(docker run --rm --entrypoint id standing-order-keeper:ci -un)" = node
