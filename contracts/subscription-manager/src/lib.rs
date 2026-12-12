@@ -500,11 +500,7 @@ impl SubscriptionManager {
 
 /// Load a plan and enforce all checks that must happen before a subscription
 /// may move funds or write state.
-fn subscription_plan(
-    env: &Env,
-    subscriber: &Address,
-    plan_id: u64,
-) -> Result<(Plan, u32), Error> {
+fn subscription_plan(env: &Env, subscriber: &Address, plan_id: u64) -> Result<(Plan, u32), Error> {
     let plan = storage::get_plan(env, plan_id).ok_or(Error::PlanNotFound)?;
     if !plan.active {
         return Err(Error::PlanInactive);
@@ -527,7 +523,8 @@ fn subscription_schedule(env: &Env, plan: &Plan) -> Result<(u64, u32), Error> {
     let now = env.ledger().timestamp();
     if plan.trial_period == 0 {
         Ok((
-            now.checked_add(plan.period).ok_or(Error::ScheduleOverflow)?,
+            now.checked_add(plan.period)
+                .ok_or(Error::ScheduleOverflow)?,
             1,
         ))
     } else {
