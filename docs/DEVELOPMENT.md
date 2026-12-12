@@ -44,6 +44,13 @@ cp apps/keeper/.env.example apps/keeper/.env   # then fill in the values
 
 See `apps/keeper/README.md` for running it. Never commit `.env`.
 
+Pull requests that touch `apps/keeper/`, the root `package.json` or the lockfile also run the **Keeper CI / docker** job. It builds `apps/keeper/Dockerfile` without pushing it, then checks that the image starts (with no configuration it must stop on `Missing required environment variable`) and runs as the `node` user. To reproduce it locally from the repository root:
+
+```bash
+docker build -f apps/keeper/Dockerfile -t standing-order-keeper:ci .
+docker run --rm standing-order-keeper:ci --once   # expect: Missing required environment variable CONTRACT_ID
+```
+
 ## Where things live
 
 | Path | What it holds |

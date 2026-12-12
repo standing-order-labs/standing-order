@@ -35,6 +35,8 @@ npm run build -w apps/keeper && npm run start -w apps/keeper
 docker build -f apps/keeper/Dockerfile -t standing-order-keeper .
 ```
 
+CI builds this image on every pull request that touches the keeper, and fails if the build breaks or the image cannot start (see [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md#keeper)).
+
 The image contains no configuration and no secrets. `apps/keeper/Dockerfile.dockerignore` keeps `.env` files, keys, `node_modules` and `target/` out of the build context. Supply the [configuration](#configuration) at run time, for example from an env file that only your user can read:
 
 ```bash
