@@ -155,3 +155,99 @@ trial. Existing subscriptions keep their schedule.
 - **Errors:** `PlanNotFound` (3), `PlanInactive` (4).
 - **Events:** [`TrialPeriodSet`](EVENT_SCHEMA.md#trialperiodset).
 - **While paused:** allowed.
+
+## Subscribers and keepers
+
+### `subscribe(subscriber: Address, plan_id: u64) -> u64`
+
+Subscribes to a plan. Without a trial, the first period is paid at once,
+straight from `subscriber` to the merchant, and the next charge is due one
+`period` later. With a trial, nothing is paid and the first charge is due when
+the trial ends. For later charges the subscriber must also approve this
+contract on the token (or use `subscribe_with_approval`).
+
+- **Authorization:** requires `subscriber`.
+- **Returns:** the new `sub_id`. Ids start at 1 and increase by one.
+- **Errors:** `ContractPaused` (13), `PlanNotFound` (3), `PlanInactive` (4),
+  `DuplicateActiveSubscription` (20) if `subscriber` already has an active
+  subscription to this plan, `PlanFull` (16) if the plan is at its
+  `max_subscribers` cap, `ScheduleOverflow` (19). If the first payment fails
+  (for example, the balance is too low), the token's error aborts the whole
+  call and nothing is stored.
+- **Events:** [`Subscribed`](EVENT_SCHEMA.md#subscribed), plus the token's own
+  transfer event when the first period is paid.
+- **While paused:** blocked.
+
+### `subscribe_with_approval(subscriber: Address, plan_id: u64, allowance: i128, live_until_ledger: u32) -> u64`
+
+Same as `subscribe`, but it also calls the token's `approve`, so the subscriber
+grants the allowance for future charges and subscribes with one authorization.
+`allowance` is the total this contract may later pull; it is not unlimited.
+`live_until_ledger` is when the allowance expires. See the one-signature
+example in the [README](../README.md#one-signature-subscription).
+
+- **Authorization:** requires `subscriber`, covering both the subscription and
+  the token approval.
+- **Returns:** the new `sub_id`.
+- **Errors:** the same as `subscribe`. They are all checked before the approval,
+  so a rejected call never changes the allowance. A failing approval or first
+  payment aborts the whole call.
+- **Events:** [`Subscribed`](EVENT_SCHEMA.md#subscribed), plus the token's
+  approve and transfer events.
+- **While paused:** blocked.
+
+### `cancel(sub_id: u64)`
+
+Cancels an active subscription. It is never charged again, and its slot under
+the plan's `max_subscribers` cap is freed. Cancelling does not revoke the token
+allowance; see [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md).
+
+- **Authorization:** requires the subscription's `subscriber`.
+- **Returns:** nothing.
+- **Errors:** `SubscriptionNotFound` (5), `SubscriptionNotActive` (6) if it is
+  already cancelled.
+- **Events:** [`Cancelled`](EVENT_SCHEMA.md#cancelled).
+- **While paused:** allowed, so subscribers can always leave.
+
+### `charge(sub_id: u64)`
+
+Pulls the next payment from the subscriber to the merchant once the
+subscription is due. Missed periods are skipped, not back-billed: the next
+charge stays on the original cadence if that is still in the future, otherwise
+it is one period from now.
+
+- **Authorization:** none. Anyone can call it (keepers, merchants, subscribers).
+- **Returns:** nothing.
+- **Errors:** `ContractPaused` (13), `SubscriptionNotFound` (5),
+  `SubscriptionNotActive` (6), `PlanNotFound` (3), `PlanInactive` (4),
+  `NotDue` (7), `ScheduleOverflow` (19), `PaymentFailed` (8) if the token
+  transfer fails (usually not enough balance or allowance). A failed charge
+  moves no funds and leaves the schedule unchanged.
+- **Events:** [`Charged`](EVENT_SCHEMA.md#charged), plus the token's transfer event.
+- **While paused:** blocked.
+
+### `charge_many(sub_ids: Vec<u64>) -> Vec<ChargeManyResult>`
+
+Runs `charge` on each id in order, up to `MAX_CHARGE_MANY` (25) ids. One
+failure does not stop the rest.
+
+- **Authorization:** none.
+- **Returns:** one `ChargeManyResult { sub_id, error }` per input id, in input
+  order. `error` is `None` on success, or the contract error code that `charge`
+  returned for that id (for example `7` for `NotDue`).
+- **Errors:** `BatchTooLarge` (21) if more than 25 ids are passed. This is
+  checked before any id is charged. Per-item errors go in the results instead.
+- **Events:** a [`Charged`](EVENT_SCHEMA.md#charged) event for each successful item.
+- **While paused:** the call itself succeeds, but every item records
+  `ContractPaused` (13) and nothing is charged.
+
+### `bump_subscription(sub_id: u64)`
+
+Extends the storage TTL of a subscription and its plan without changing them,
+so entries that are rarely touched do not expire.
+
+- **Authorization:** none.
+- **Returns:** nothing.
+- **Errors:** `SubscriptionNotFound` (5), `PlanNotFound` (3).
+- **Events:** none.
+- **While paused:** allowed.
