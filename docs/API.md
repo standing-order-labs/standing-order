@@ -102,3 +102,56 @@ plans and subscriptions on that token keep working.
   is not on the list.
 - **Events:** [`TokenDisallowed`](EVENT_SCHEMA.md#tokendisallowed).
 - **While paused:** allowed.
+
+## Merchants
+
+A merchant is whoever creates a plan. Every plan function after `create_plan`
+requires the authorization of the plan's `merchant`.
+
+### `create_plan(merchant: Address, token: Address, amount: i128, period: u64) -> u64`
+
+Publishes a plan: `amount` of `token` every `period` seconds. The plan starts
+active, with no free trial and no subscriber cap.
+
+- **Authorization:** requires `merchant`.
+- **Returns:** the new `plan_id`. Ids start at 1 and increase by one.
+- **Errors:** `ContractPaused` (13), `InvalidAmount` (1) if `amount <= 0`,
+  `InvalidPeriod` (2) if `period` is shorter than `MIN_PERIOD_SECS` (3,600
+  seconds), `TokenNotAllowed` (17) if `token` is not on the allow-list.
+- **Events:** [`PlanCreated`](EVENT_SCHEMA.md#plancreated).
+- **While paused:** blocked.
+
+### `set_max_subscribers(plan_id: u64, max_subscribers: Option<u32>)`
+
+Caps the number of active subscriptions the plan accepts. `None` removes the
+cap. Lowering the cap below the current count cancels nobody: it only blocks
+new subscriptions until enough subscribers leave.
+
+- **Authorization:** requires the plan's merchant.
+- **Returns:** nothing.
+- **Errors:** `PlanNotFound` (3), `PlanInactive` (4).
+- **Events:** [`MaxSubscribersSet`](EVENT_SCHEMA.md#maxsubscribersset).
+- **While paused:** allowed.
+
+### `deactivate_plan(plan_id: u64)`
+
+Stops the plan for good. It accepts no new subscriptions, and existing
+subscriptions can no longer be charged (`charge` returns `PlanInactive`). There
+is no function to reactivate a plan.
+
+- **Authorization:** requires the plan's merchant.
+- **Returns:** nothing.
+- **Errors:** `PlanNotFound` (3), `PlanAlreadyInactive` (9).
+- **Events:** [`PlanDeactivated`](EVENT_SCHEMA.md#plandeactivated).
+- **While paused:** allowed.
+
+### `set_trial_period(plan_id: u64, trial_period: u64)`
+
+Sets the free-trial length, in seconds, for new subscriptions. `0` removes the
+trial. Existing subscriptions keep their schedule.
+
+- **Authorization:** requires the plan's merchant.
+- **Returns:** nothing.
+- **Errors:** `PlanNotFound` (3), `PlanInactive` (4).
+- **Events:** [`TrialPeriodSet`](EVENT_SCHEMA.md#trialperiodset).
+- **While paused:** allowed.
