@@ -70,6 +70,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `subscribe_with_approval` | subscriber | Grant a bounded allowance for future charges and enroll under one authorization. |
 | `cancel` | subscriber | Cancel an active subscription. |
 | `charge` | anyone | Pull the next payment once due. Missed periods are skipped. |
+| `charge_many` | anyone | Charge up to 25 subscriptions in one call; returns a per-id result. |
 | `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
 | `get_plan` | anyone | Read a plan by `plan_id`. |
 | `get_subscription` | anyone | Read a subscription by `sub_id`. |
@@ -85,7 +86,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `is_token_allowed` | anyone | Check whether a token is on the allow-list. |
 | `version` | anyone | Return the contract ABI version. |
 
-Errors are listed in the [error codes table](docs/ARCHITECTURE.md#error-codes); the canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
+The full reference, with each function's parameters, errors, events and pause behavior, is [`docs/API.md`](docs/API.md). Errors are listed in the [error codes table](docs/ARCHITECTURE.md#error-codes); the canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
 
 ### One-signature subscription
 

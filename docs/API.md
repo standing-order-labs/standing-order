@@ -251,3 +251,25 @@ so entries that are rarely touched do not expire.
 - **Errors:** `SubscriptionNotFound` (5), `PlanNotFound` (3).
 - **Events:** none.
 - **While paused:** allowed.
+
+## Views
+
+Read-only functions. None of them require authorization, return a contract
+error other than the two "not found" cases below, or emit events. All of them
+work while the contract is paused.
+
+| Function | Returns | Notes |
+| --- | --- | --- |
+| `get_plan(plan_id: u64)` | `Plan` | `PlanNotFound` (3) for an unknown id. |
+| `get_subscription(sub_id: u64)` | `Subscription` | `SubscriptionNotFound` (5) for an unknown id. |
+| `plan_count()` | `u64` | Plans created so far, including deactivated ones. |
+| `subscription_count()` | `u64` | Subscriptions created so far, including cancelled ones. |
+| `active_subscriber_count(plan_id: u64)` | `u32` | Active subscriptions on the plan, as counted for `max_subscribers`. `0` for an unknown plan. |
+| `list_subscriptions(subscriber: Address, start: u32, limit: u32)` | `Vec<u64>` | The subscriber's subscription ids in creation order, cancelled ones included. `start` is a 0-based offset; at most `limit` ids. Empty when `limit` is 0 or `start` is past the end. `limit` is not capped. |
+| `list_plans(merchant: Address, start: u32, limit: u32)` | `Vec<u64>` | The merchant's plan ids in creation order, deactivated ones included. Same paging rules as `list_subscriptions`. |
+| `is_due(sub_id: u64)` | `bool` | `true` if `charge` would pass its pause, status, plan and time checks now. It does not check balance or allowance. Always `false` while paused, and `false` for unknown ids. |
+| `get_admin()` | `Option<Address>` | `None` until `init_admin`. |
+| `get_pending_admin()` | `Option<Address>` | The current nominee, if any. |
+| `is_paused()` | `bool` | |
+| `is_token_allowed(token: Address)` | `bool` | Whether plans can be created with `token`. |
+| `version()` | `u32` | Contract version, bumped on every release. Currently `2`. |

@@ -6,6 +6,7 @@
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
 | [adr/](adr/README.md) | Design decisions and their trade-offs |
 | [GLOSSARY.md](GLOSSARY.md) | Project terms |
+| [API.md](API.md) | Every contract function: authorization, parameters, errors, events, pause behavior |
 | [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | Contract events for indexers |
 | [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md) | Revoking token allowances after cancelling |
 | [FAQ.md](FAQ.md) | Common questions |
