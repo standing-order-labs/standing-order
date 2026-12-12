@@ -30,3 +30,18 @@ jobs:
       - run: npm ci
       - run: npm run typecheck -w apps/keeper
       - run: npm run build -w apps/keeper
+
+  docker:
+    # Builds apps/keeper/Dockerfile so a change that breaks the image fails
+    # the pull request. The image is never pushed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the keeper image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/keeper/Dockerfile
+          push: false
+          tags: standing-order-keeper:ci
