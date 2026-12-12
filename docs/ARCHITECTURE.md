@@ -64,9 +64,11 @@ subscriber to subscribe to that plan again.
 ## Payment flow
 
 1. `subscribe` calls `token.transfer(subscriber, merchant, amount)` under the subscriber's authorization. If the plan has a free trial, `subscribe` moves no funds and the first payment is pulled by `charge` when the trial ends.
-2. The subscriber separately calls `token.approve(subscriber, contract, allowance, live_until_ledger)`.
-3. `charge` calls `token.transfer_from(spender = contract, from = subscriber, to = merchant, amount)`. The allowance caps total exposure and expires on its own.
-4. If the transfer fails, `charge` returns `PaymentFailed` and no state changes.
+2. Clients can instead call `subscribe_with_approval(subscriber, plan_id, allowance, live_until_ledger)`. Under that one subscriber authorization tree, the contract invokes `token.approve(subscriber, contract, allowance, live_until_ledger)` and then completes the subscription.
+3. `allowance` is the total future amount the contract may pull through `charge`, in the token's smallest unit. It does not include the immediately paid first period and must be deliberately bounded; clients must not use an unlimited approval. `live_until_ledger` is an absolute ledger sequence chosen to cover the intended charge window.
+4. Clients that use `subscribe` retain the separate `token.approve(subscriber, contract, allowance, live_until_ledger)` flow.
+5. `charge` calls `token.transfer_from(spender = contract, from = subscriber, to = merchant, amount)`. The allowance caps total exposure and expires on its own.
+6. If either token action in the combined flow fails, the invocation rolls back: no approval or subscription state is retained. If a later `charge` fails, it returns `PaymentFailed` and no subscription state changes.
 
 ## Scheduling rules
 
@@ -119,6 +121,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `deactivate_plan` | plan's merchant           | Remains allowed while paused                                   |
 | `set_trial_period` | plan's merchant          | Requires the plan to be active; remains allowed while paused |
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
+| `subscribe_with_approval` | subscriber         | Approves a bounded future allowance and subscribes under one auth tree |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
 | `charge`            | none (permissionless)     | Reverts with `ContractPaused` while paused                                                       |
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |

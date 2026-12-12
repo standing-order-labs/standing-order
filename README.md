@@ -39,8 +39,9 @@ Other recurring-payment and streaming projects exist in the Stellar ecosystem. S
 Merchant                    Subscriber                 Keeper (anyone)
    |  create_plan(token, amount, period)                     |
    |------------------------>|                               |
-   |                         | token.approve(contract, ...)  |
-   |                         | subscribe(plan_id)  -> pays period 1 directly to merchant
+   |                         | subscribe_with_approval(plan_id, allowance, expiry)
+   |                         |   -> approves future charges and pays period 1
+   |                         | (or approve(contract, ...) then subscribe(plan_id))
    |                         |                               |
    |                         |        (one period later)     |
    |                         |                               | charge(sub_id)
@@ -66,6 +67,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `deactivate_plan` | merchant | Stop new subscriptions and further charges on a plan. |
 | `set_trial_period` | merchant | Set or remove the free-trial period for new subscribers. |
 | `subscribe` | subscriber | Enroll in a plan; pay the first period or start a free trial. Returns `sub_id`. |
+| `subscribe_with_approval` | subscriber | Grant a bounded allowance for future charges and enroll under one authorization. |
 | `cancel` | subscriber | Cancel an active subscription. |
 | `charge` | anyone | Pull the next payment once due. Missed periods are skipped. |
 | `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
@@ -84,6 +86,26 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `version` | anyone | Return the contract ABI version. |
 
 Errors are listed in the [error codes table](docs/ARCHITECTURE.md#error-codes); the canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
+
+### One-signature subscription
+
+Clients can approve the bounded allowance needed for future `charge` calls and
+subscribe in one signed invocation:
+
+```rust
+let sub_id = client.subscribe_with_approval(
+    &subscriber,
+    &plan_id,
+    &future_allowance,
+    &live_until_ledger,
+);
+```
+
+`future_allowance` is in the token's smallest unit and covers only later
+charges—the first period is paid directly during subscription. Choose an
+absolute `live_until_ledger` that ends after the intended subscription window.
+Do not grant an unlimited allowance. The existing separate `approve` then
+`subscribe` flow remains available.
 
 ## Quickstart
 
