@@ -68,6 +68,25 @@ subscriber to subscribe to that plan again.
 3. `charge` calls `token.transfer_from(spender = contract, from = subscriber, to = merchant, amount)`. The allowance caps total exposure and expires on its own.
 4. If the transfer fails, `charge` returns `PaymentFailed` and no state changes.
 
+## Batch charges
+
+Keepers can call `charge_many(sub_ids)` to attempt up to
+`MAX_CHARGE_MANY = 25` subscriptions in one invocation. A request with more
+than 25 ids returns `BatchTooLarge` before any charge is attempted.
+
+For an in-bound batch, the return value contains one `ChargeManyResult` for
+each supplied id in the same order:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `sub_id` | `u64` | The supplied subscription id. |
+| `error` | `Option<u32>` | `None` when this item charged successfully; otherwise the numeric `Error` code that caused it to be skipped. |
+
+A not-due, missing, inactive, paused, or payment-failing item does not prevent
+later items from being attempted. Each item retains the same state semantics as
+a standalone `charge`: only successful items move funds and advance their
+schedules.
+
 ## Scheduling rules
 
 - Without a trial (`trial_period == 0`, the default): the first period is paid on `subscribe`, so `charges = 1` and `next_charge = subscribe_time + period` at enrolment.
@@ -121,6 +140,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
 | `charge`            | none (permissionless)     | Reverts with `ContractPaused` while paused                                                       |
+| `charge_many`       | none (permissionless)     | Attempts at most 25 ids and returns a result for every in-bound item                              |
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
 | `get_plan` | none (read-only) | Returns `PlanNotFound` for an unknown id |
 | `get_subscription` | none (read-only) | Returns `SubscriptionNotFound` for an unknown id |
@@ -164,6 +184,7 @@ The contract returns the following error codes. The canonical definitions live i
 | 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
 | 19   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
 | 20   | `DuplicateActiveSubscription` | Subscriber already has an active subscription to the plan     |
+| 21   | `BatchTooLarge`           | `charge_many` was given more than 25 subscription ids           |
 
 ## Security considerations
 

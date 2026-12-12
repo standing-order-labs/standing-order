@@ -22,7 +22,7 @@ mod types;
 mod test;
 
 pub use errors::Error;
-pub use types::{Plan, Subscription, SubscriptionStatus};
+pub use types::{ChargeManyResult, Plan, Subscription, SubscriptionStatus};
 
 use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 
@@ -44,6 +44,9 @@ pub(crate) fn next_charge_after(next_charge: u64, now: u64, period: u64) -> Opti
         _ => now.checked_add(period),
     }
 }
+
+/// Maximum number of subscription ids accepted by one `charge_many` call.
+pub const MAX_CHARGE_MANY: u32 = 25;
 
 #[contract]
 pub struct SubscriptionManager;
@@ -387,6 +390,30 @@ impl SubscriptionManager {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// Attempt to charge every supplied subscription id, up to
+    /// [`MAX_CHARGE_MANY`] ids. Each result is returned in input order.
+    ///
+    /// A failed or not-due item is recorded with its contract error code and
+    /// does not prevent later items from being attempted. An oversized batch is
+    /// rejected before any item is processed.
+    pub fn charge_many(env: Env, sub_ids: Vec<u64>) -> Result<Vec<ChargeManyResult>, Error> {
+        if sub_ids.len() > MAX_CHARGE_MANY {
+            return Err(Error::BatchTooLarge);
+        }
+
+        let mut results = Vec::new(&env);
+        for index in 0..sub_ids.len() {
+            if let Some(sub_id) = sub_ids.get(index) {
+                let error = match Self::charge(env.clone(), sub_id) {
+                    Ok(()) => None,
+                    Err(error) => Some(error as u32),
+                };
+                results.push_back(ChargeManyResult { sub_id, error });
+            }
+        }
+        Ok(results)
     }
 
     /// Extend the TTL of a subscription and its referenced plan without modifying
