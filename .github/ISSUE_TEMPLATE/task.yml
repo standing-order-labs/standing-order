@@ -1,6 +1,5 @@
 name: Scoped task
 description: A well-defined piece of work with acceptance criteria
-labels: [help wanted]
 body:
   - type: textarea
     id: context
