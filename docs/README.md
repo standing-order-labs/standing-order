@@ -16,3 +16,4 @@
 | [ROADMAP.md](ROADMAP.md) | Planned work |
 | [deployments/testnet.md](deployments/testnet.md) | Testnet contract IDs and setup |
 | [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md) | What reviewers check in pull requests |
+| [ISSUE_GUIDELINES.md](ISSUE_GUIDELINES.md) | How issues are written, sized and claimed |
