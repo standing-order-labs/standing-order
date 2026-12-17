@@ -38,7 +38,7 @@ The admin surface is deliberately small: `init_admin`, `nominate_admin` and `acc
 | 6 | Admin initialization front-running | `init_admin` is a separate call after deployment, so the first caller becomes admin. Call it in the same step as the deployment | **Open**: a constructor-based setup is planned |
 | 7 | Admin key compromise | Impact is limited to pausing and changing the token allow-list. Use a multisig admin on mainnet | Accepted for testnet |
 | 8 | Storage expiry (TTL) | Entries extend their TTL on use; `bump_subscription` is permissionless | Mitigated |
-| 9 | Arithmetic overflow in schedule math | Checked arithmetic, release profile with `overflow-checks = true`, property tests | Mitigated, tested |
+| 9 | Arithmetic overflow in schedule math | Checked arithmetic, release profile with `overflow-checks = true`, property tests, and plan periods capped at `MAX_PERIOD_SECS` (ten years) | Mitigated, tested |
 | 10 | Keeper griefing or spam | A failed `charge` reverts cleanly; keepers have no privileges | Mitigated |
 | 11 | Timestamp manipulation | Uses the ledger timestamp; the minimum period is one hour | Accepted |
 

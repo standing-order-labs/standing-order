@@ -8,7 +8,7 @@ use soroban_sdk::{
 
 use crate::{
     ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient, SubscriptionStatus,
-    MAX_CHARGE_MANY, MIN_PERIOD_SECS,
+    MAX_CHARGE_MANY, MAX_PERIOD_SECS, MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
@@ -123,6 +123,61 @@ fn create_plan_rejects_short_period() {
         &(MIN_PERIOD_SECS - 1),
     );
     assert_eq!(res, Err(Ok(Error::InvalidPeriod)));
+}
+
+#[test]
+fn max_period_is_ten_365_day_years() {
+    // Clients validate periods before sending them, so this value is part of
+    // the interface.
+    assert_eq!(MAX_PERIOD_SECS, 315_360_000);
+}
+
+#[test]
+fn create_plan_accepts_the_longest_period_and_charges_on_it() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let plan_id = c
+        .client
+        .create_plan(&c.merchant, &c.token.address, &PRICE, &MAX_PERIOD_SECS);
+    assert_eq!(c.client.get_plan(&plan_id).period, MAX_PERIOD_SECS);
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).next_charge,
+        START + MAX_PERIOD_SECS
+    );
+
+    advance(c.env, MAX_PERIOD_SECS - 1);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::NotDue)));
+    advance(c.env, 1);
+    c.client.charge(&sub_id);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 2);
+    assert_eq!(sub.next_charge, START + 2 * MAX_PERIOD_SECS);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+}
+
+#[test]
+fn create_plan_rejects_a_period_one_second_over_the_maximum() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let res = c.client.try_create_plan(
+        &c.merchant,
+        &c.token.address,
+        &PRICE,
+        &(MAX_PERIOD_SECS + 1),
+    );
+    assert_eq!(res, Err(Ok(Error::InvalidPeriod)));
+    assert_eq!(c.client.plan_count(), 0);
+    assert!(c.client.list_plans(&c.merchant, &0, &10).is_empty());
+
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &c.token.address, &PRICE, &u64::MAX),
+        Err(Ok(Error::InvalidPeriod))
+    );
 }
 
 #[test]

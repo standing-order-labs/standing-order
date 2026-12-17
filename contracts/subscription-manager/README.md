@@ -19,7 +19,7 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | Code | Name                    | Meaning                                         |
 | ---- | ----------------------- | ----------------------------------------------- |
 | 1    | `InvalidAmount`         | Amount must be > 0                              |
-| 2    | `InvalidPeriod`         | Period below `MIN_PERIOD_SECS` (3600)           |
+| 2    | `InvalidPeriod`         | Period below `MIN_PERIOD_SECS` (3600) or above `MAX_PERIOD_SECS` (315360000) |
 | 3    | `PlanNotFound`          | Unknown plan id                                 |
 | 4    | `PlanInactive`          | Plan was deactivated                            |
 | 5    | `SubscriptionNotFound`  | Unknown subscription id                         |
