@@ -619,6 +619,35 @@ fn a_failed_charge_leaves_a_partial_allowance_balances_and_schedule_unchanged() 
     assert_eq!(before.sub.next_charge, START + 2 * PERIOD);
 }
 
+#[test]
+fn charge_fails_when_balance_is_below_the_plan_amount_despite_enough_allowance() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    // Pays the first period, then holds one unit less than the plan amount,
+    // with allowance left for ten more periods.
+    let who = subscriber_with(&c, PRICE * 2 - 1, PRICE * 10);
+    let sub_id = c.client.subscribe(&who, &plan_id);
+
+    advance(c.env, PERIOD);
+    let before = charge_state(&c, sub_id);
+    assert_eq!(before.subscriber_balance, PRICE - 1);
+    assert_eq!(before.allowance, PRICE * 10);
+
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PaymentFailed)));
+    assert_eq!(charge_state(&c, sub_id), before);
+    assert_eq!(before.sub.charges, 1);
+    assert_eq!(before.sub.next_charge, START + PERIOD);
+    assert_eq!(before.merchant_balance, PRICE);
+
+    // A balance of exactly the plan amount is enough.
+    c.token_admin.mint(&who, &1);
+    c.client.charge(&sub_id);
+    assert_eq!(c.token.balance(&who), 0);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+}
+
 // ------------------------------------------------------------- free trials
 
 const TRIAL: u64 = 7 * 24 * 3_600;
