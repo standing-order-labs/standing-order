@@ -1263,6 +1263,85 @@ fn cap_is_counted_per_plan() {
     assert_eq!(c.client.active_subscriber_count(&99), 0);
 }
 
+// --------------------------------------------------- active subscriber count
+
+#[test]
+fn active_subscriber_count_rises_on_subscribe_and_falls_on_cancel() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+
+    let first = c.client.subscribe(&c.subscriber, &plan_id);
+    let second_who = funded_subscriber(&c);
+    let second = c.client.subscribe(&second_who, &plan_id);
+    let third_who = funded_subscriber(&c);
+    let third = c.client.subscribe(&third_who, &plan_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 3);
+
+    c.client.cancel(&second);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 2);
+    c.client.cancel(&first);
+    c.client.cancel(&third);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+}
+
+#[test]
+fn active_subscriber_count_never_counts_cancelled_subscriptions() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let first = c.client.subscribe(&c.subscriber, &plan_id);
+    let other = funded_subscriber(&c);
+    c.client.subscribe(&other, &plan_id);
+
+    c.client.cancel(&first);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+
+    // A rejected second cancel of the same subscription does not lower the
+    // count again.
+    assert_eq!(
+        c.client.try_cancel(&first),
+        Err(Ok(Error::SubscriptionNotActive))
+    );
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+
+    // Resubscribing counts the new subscription once; the cancelled one stays
+    // out of the count.
+    c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 2);
+    assert_eq!(c.client.subscription_count(), 3);
+}
+
+#[test]
+fn active_subscriber_count_ignores_charges_deactivation_and_pause() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (plan_id, sub_id) = pausable_with_subscription(&c);
+    let other = funded_subscriber(&c);
+    let other_sub = c.client.subscribe(&other, &plan_id);
+
+    // Charging does not change how many subscriptions are active.
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 2);
+
+    // The count stays readable while paused, and a cancel made during the
+    // pause still lowers it.
+    c.client.pause();
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 2);
+    c.client.cancel(&other_sub);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+    c.client.unpause();
+
+    // Deactivation stops charges but does not cancel subscriptions, so they
+    // are still counted until each subscriber cancels.
+    c.client.deactivate_plan(&plan_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+    c.client.cancel(&sub_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+}
+
 #[test]
 fn cancel_requires_subscriber_authorization() {
     let env = Env::default();

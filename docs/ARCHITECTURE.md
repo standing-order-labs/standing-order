@@ -48,9 +48,20 @@ A merchant can limit how many **active** subscriptions a plan accepts with `set_
 
 - **Default:** new plans have `max_subscribers = None`, i.e. no cap.
 - **Enforcement:** `subscribe` fails with `PlanFull` (error code `16`) when the plan already has `n` active subscriptions. The check runs before any funds move.
-- **Counting:** the contract keeps an `ActiveSubs(plan_id)` counter in persistent storage (`u32`, TTL extended on read/write like `Plan`). `subscribe` increments it and `cancel` decrements it, so cancelling frees a slot. `active_subscriber_count(plan_id)` exposes it.
+- **Counting:** the contract keeps an `ActiveSubs(plan_id)` counter in persistent storage (`u32`, TTL extended on read/write like `Plan`). `subscribe` increments it and `cancel` decrements it, so cancelling frees a slot. `active_subscriber_count(plan_id)` exposes it (see [Active subscriber count](#active-subscriber-count)).
 - **Lowering the cap** below the current count never cancels anyone. Existing subscriptions keep being charged; new subscriptions are refused until enough subscribers cancel.
 - Changes emit a `MaxSubscribersSet { plan_id, max_subscribers }` event.
+
+## Active subscriber count
+
+`active_subscriber_count(plan_id)` is a read-only function that returns how many `Active` subscriptions a plan has. Merchants, frontends and the subscriber cap all use the same number.
+
+- It reads the `ActiveSubs(plan_id)` counter that the subscriber cap already keeps, so there is no second copy of the count to fall out of sync.
+- `subscribe` and `subscribe_with_approval` raise it by one when the subscription is created. A subscribe that fails (for example because the first payment fails) leaves it unchanged.
+- `cancel` lowers it by one, and `cancel_many` lowers it by one for each cancelled id. Cancelling also works while the contract is paused, and the count follows.
+- Cancelled subscriptions are never counted. A second `cancel` of the same subscription fails with `SubscriptionNotActive` and does not lower the count again.
+- `charge`, `pause`, `deactivate_plan` and a plan ownership transfer do not change it. A deactivated plan's subscriptions stay `Active` in storage until each subscriber cancels, so they are still counted.
+- An unknown plan id returns `0`.
 
 ## Duplicate active subscriptions
 
@@ -207,7 +218,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `get_subscription` | none (read-only) | Returns `SubscriptionNotFound` for an unknown id |
 | `plan_count` | none (read-only) | Returns the last issued plan id / number of plans created |
 | `subscription_count` | none (read-only) | Returns the last issued subscription id / number of subscriptions created |
-| `active_subscriber_count` | none (read-only) | Returns `0` for unknown plans and cancelled/removed subscriptions |
+| `active_subscriber_count` | none (read-only) | Returns the number of `Active` subscriptions on a plan; never counts cancelled ones; `0` for unknown plans |
 | `list_subscriptions` | none (read-only) | Pages a subscriber's subscription ids; returns an empty vector for an invalid page |
 | `list_plans` | none (read-only) | Pages a merchant's plan ids (created or received); returns an empty vector for an invalid page |
 | `is_due` | none (read-only) | Never authorizes a payment; returns `false` for paused, missing, cancelled, inactive, or not-yet-due subscriptions |

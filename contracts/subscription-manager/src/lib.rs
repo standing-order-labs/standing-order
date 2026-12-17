@@ -573,8 +573,14 @@ impl SubscriptionManager {
         storage::sub_count(&env)
     }
 
-    /// Number of `Active` subscriptions on a plan, as counted for
-    /// `max_subscribers`. Returns 0 for unknown plans.
+    /// Number of `Active` subscriptions on a plan. Read-only.
+    ///
+    /// This reads the same `ActiveSubs(plan_id)` counter that enforces
+    /// `max_subscribers`, so it is never a second copy that could drift.
+    /// `subscribe` raises it by one; `cancel` (and each id in `cancel_many`)
+    /// lowers it by one. Cancelled subscriptions are never counted. Charges,
+    /// pausing, deactivating the plan and transferring it to a new merchant
+    /// leave it unchanged. Returns 0 for unknown plans.
     pub fn active_subscriber_count(env: Env, plan_id: u64) -> u32 {
         storage::active_subs(&env, plan_id)
     }
