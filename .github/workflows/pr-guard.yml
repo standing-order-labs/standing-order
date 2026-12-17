@@ -1,0 +1,32 @@
+name: PR guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: |
+          # Run the guard from the base branch so a pull request cannot weaken its own check.
+          git show "$BASE_SHA:scripts/pr-guard.mjs" > /tmp/pr-guard.mjs 2>/dev/null || cp scripts/pr-guard.mjs /tmp/pr-guard.mjs
+          node /tmp/pr-guard.mjs
+      - name: Test the guard
+        if: always()
+        run: node --test scripts/pr-guard.test.mjs
