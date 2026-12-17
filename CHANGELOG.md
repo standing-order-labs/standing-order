@@ -9,6 +9,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Tests for keeper state persistence: a missing file starts fresh, a corrupt file fails with an error naming the path, and save/load round trips (`#70`).
 - Tests that each charge consumes exactly the plan amount of allowance, that an allowance for two periods stops the third charge with `PaymentFailed`, and that a failed charge leaves allowance, balances and the schedule unchanged (`#136`).
 - A test that a charge fails with `PaymentFailed` when the subscriber has enough allowance but a balance below the plan amount, leaving the subscription and the merchant balance unchanged (`#137`).
+- A test that `list_plans` keeps merchants with interleaved plan creation separate, in creation order, and returns an empty list for a merchant with no plans (`#143`).
 
 ### Changed
 

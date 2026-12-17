@@ -3,7 +3,7 @@
 use soroban_sdk::{
     testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Env, IntoVal, Val, Vec,
+    vec, Address, Env, IntoVal, Val, Vec,
 };
 
 use crate::{
@@ -1710,6 +1710,58 @@ fn list_plans_paginates_partial_and_out_of_range_pages() {
     let other_page = c.client.list_plans(&other_merchant, &0, &10);
     assert_eq!(other_page.len(), 1);
     assert_eq!(other_page.get(0), Some(other_plan));
+}
+
+#[test]
+fn list_plans_keeps_interleaved_merchants_separate_and_in_creation_order() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let alice = c.merchant.clone();
+    let bob = Address::generate(c.env);
+    let carol = Address::generate(c.env);
+    let plan_for = |merchant: &Address| {
+        c.client
+            .create_plan(merchant, &c.token.address, &PRICE, &PERIOD)
+    };
+
+    // An irregular interleaving: A B B A B A A.
+    let a1 = plan_for(&alice);
+    let b1 = plan_for(&bob);
+    let b2 = plan_for(&bob);
+    let a2 = plan_for(&alice);
+    let b3 = plan_for(&bob);
+    let a3 = plan_for(&alice);
+    let a4 = plan_for(&alice);
+
+    let alice_plans = vec![&env, a1, a2, a3, a4];
+    let bob_plans = vec![&env, b1, b2, b3];
+    assert_eq!(c.client.list_plans(&alice, &0, &u32::MAX), alice_plans);
+    assert_eq!(c.client.list_plans(&bob, &0, &u32::MAX), bob_plans);
+
+    // Each listed plan belongs to the merchant it is listed for, and ids are
+    // strictly increasing, which is creation order.
+    for (merchant, ids) in [(&alice, &alice_plans), (&bob, &bob_plans)] {
+        let mut previous = 0;
+        for id in ids.iter() {
+            assert_eq!(c.client.get_plan(&id).merchant, *merchant);
+            assert!(id > previous);
+            previous = id;
+        }
+    }
+    // Between them the two lists hold every plan once.
+    assert_eq!(
+        u64::from(alice_plans.len() + bob_plans.len()),
+        c.client.plan_count()
+    );
+
+    // Pages from one merchant never pick up the other's plans.
+    assert_eq!(c.client.list_plans(&alice, &1, &2), vec![&env, a2, a3]);
+    assert_eq!(c.client.list_plans(&bob, &2, &5), vec![&env, b3]);
+
+    // A merchant with no plans gets an empty list at any offset.
+    assert!(c.client.list_plans(&carol, &0, &u32::MAX).is_empty());
+    assert!(c.client.list_plans(&carol, &1, &10).is_empty());
 }
 
 #[test]
