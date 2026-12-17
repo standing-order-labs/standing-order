@@ -7,8 +7,8 @@ use soroban_sdk::{
 };
 
 use crate::{
-    ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient, SubscriptionStatus,
-    MAX_CHARGE_MANY, MIN_PERIOD_SECS,
+    ChargeManyResult, Error, Subscription, SubscriptionManager, SubscriptionManagerClient,
+    SubscriptionStatus, MAX_CHARGE_MANY, MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
@@ -385,6 +385,8 @@ fn charge_fails_without_allowance_and_leaves_state_untouched() {
     assert_eq!(sub.charges, 1);
     assert_eq!(sub.next_charge, START + PERIOD);
     assert_eq!(c.token.balance(&lazy), PRICE);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    assert_eq!(c.token.allowance(&lazy, &c.contract_id), 0);
 }
 
 #[test]
@@ -498,6 +500,123 @@ fn charge_blocked_after_plan_deactivated() {
 
     assert!(!c.client.is_due(&sub_id));
     assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PlanInactive)));
+}
+
+// ---------------------------------------------------- allowance and balance
+
+/// A fresh subscriber holding `balance` tokens who has approved the contract
+/// for exactly `allowance`.
+fn subscriber_with(c: &Ctx, balance: i128, allowance: i128) -> Address {
+    let who = Address::generate(c.env);
+    c.token_admin.mint(&who, &balance);
+    c.token
+        .approve(&who, &c.contract_id, &allowance, &APPROVE_UNTIL);
+    who
+}
+
+/// Everything a failed charge must leave alone.
+#[derive(Debug, PartialEq)]
+struct ChargeState {
+    sub: Subscription,
+    allowance: i128,
+    subscriber_balance: i128,
+    merchant_balance: i128,
+    contract_balance: i128,
+}
+
+fn charge_state(c: &Ctx, sub_id: u64) -> ChargeState {
+    let sub = c.client.get_subscription(&sub_id);
+    ChargeState {
+        allowance: c.token.allowance(&sub.subscriber, &c.contract_id),
+        subscriber_balance: c.token.balance(&sub.subscriber),
+        merchant_balance: c.token.balance(&c.merchant),
+        contract_balance: c.token.balance(&c.contract_id),
+        sub,
+    }
+}
+
+#[test]
+fn each_charge_consumes_exactly_the_plan_amount_of_allowance() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let who = subscriber_with(&c, PRICE * 10, PRICE * 2);
+
+    // The first period is paid by a direct transfer, so the allowance is untouched.
+    let sub_id = c.client.subscribe(&who, &plan_id);
+    assert_eq!(c.token.allowance(&who, &c.contract_id), PRICE * 2);
+
+    for period in 1..=2u32 {
+        advance(c.env, PERIOD);
+        let before = charge_state(&c, sub_id);
+        c.client.charge(&sub_id);
+        let after = charge_state(&c, sub_id);
+
+        assert_eq!(after.allowance, before.allowance - PRICE);
+        assert_eq!(after.subscriber_balance, before.subscriber_balance - PRICE);
+        assert_eq!(after.merchant_balance, before.merchant_balance + PRICE);
+        assert_eq!(after.contract_balance, 0);
+        assert_eq!(after.sub.charges, 1 + period);
+    }
+    assert_eq!(c.token.allowance(&who, &c.contract_id), 0);
+}
+
+#[test]
+fn an_allowance_for_two_periods_stops_the_third_charge() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let who = subscriber_with(&c, PRICE * 10, PRICE * 2);
+    let sub_id = c.client.subscribe(&who, &plan_id);
+
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+
+    // The balance could cover many more periods; only the allowance is spent.
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    let before = charge_state(&c, sub_id);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PaymentFailed)));
+    assert_eq!(charge_state(&c, sub_id), before);
+
+    assert_eq!(before.allowance, 0);
+    assert_eq!(before.subscriber_balance, PRICE * 7);
+    assert_eq!(before.merchant_balance, PRICE * 3);
+    assert_eq!(before.sub.charges, 3);
+    assert_eq!(before.sub.next_charge, START + 3 * PERIOD);
+    // Still due, so a keeper can retry once the subscriber approves more.
+    assert!(c.client.is_due(&sub_id));
+
+    // A fresh approval for one more period is consumed exactly as well.
+    c.token
+        .approve(&who, &c.contract_id, &PRICE, &APPROVE_UNTIL);
+    c.client.charge(&sub_id);
+    assert_eq!(c.token.allowance(&who, &c.contract_id), 0);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 4);
+}
+
+#[test]
+fn a_failed_charge_leaves_a_partial_allowance_balances_and_schedule_unchanged() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    // Enough for one pull, one unit short of a second.
+    let who = subscriber_with(&c, PRICE * 10, PRICE * 2 - 1);
+    let sub_id = c.client.subscribe(&who, &plan_id);
+
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+    assert_eq!(c.token.allowance(&who, &c.contract_id), PRICE - 1);
+
+    advance(c.env, PERIOD);
+    let before = charge_state(&c, sub_id);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PaymentFailed)));
+    assert_eq!(charge_state(&c, sub_id), before);
+    assert_eq!(before.allowance, PRICE - 1);
+    assert_eq!(before.sub.charges, 2);
+    assert_eq!(before.sub.next_charge, START + 2 * PERIOD);
 }
 
 // ------------------------------------------------------------- free trials
