@@ -37,3 +37,9 @@ What reviewers check, so contributors know what to expect before they open a pul
 - Mark optional suggestions as such so authors know what blocks the merge.
 - Authors can push back with reasons. Reviewers re-check when the author responds.
 - A pull request with no activity for two weeks may be closed so the issue can go to someone else.
+
+## Reviewing untrusted pull requests
+
+- Read workflow, script, manifest and lockfile changes line by line before approving CI runs.
+- Do not run an unreviewed pull request on your everyday machine; use a disposable environment. See `docs/PR_SECURITY.md`.
+- A failing PR guard check needs a maintainer decision, not a re-run.
