@@ -126,6 +126,58 @@ fn create_plan_rejects_short_period() {
 }
 
 #[test]
+fn create_plan_accepts_min_period() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let plan_id = c
+        .client
+        .create_plan(&c.merchant, &c.token.address, &PRICE, &MIN_PERIOD_SECS);
+
+    let plan = c.client.get_plan(&plan_id);
+    assert_eq!(plan.period, MIN_PERIOD_SECS);
+    assert!(plan.active);
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 1);
+    assert_eq!(sub.next_charge, START + MIN_PERIOD_SECS);
+    assert_eq!(sub.status, SubscriptionStatus::Active);
+}
+
+#[test]
+fn create_plan_accepts_max_period_and_subscribe_handles_schedule_bounds() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let plan_id = c
+        .client
+        .create_plan(&c.merchant, &c.token.address, &PRICE, &u64::MAX);
+
+    let plan = c.client.get_plan(&plan_id);
+    assert_eq!(plan.period, u64::MAX);
+    assert!(plan.active);
+
+    // At a non-zero timestamp, `now + u64::MAX` overflows; `subscribe` rejects
+    // it cleanly with `ScheduleOverflow` instead of panicking or moving funds.
+    assert_eq!(
+        c.client.try_subscribe(&c.subscriber, &plan_id),
+        Err(Ok(Error::ScheduleOverflow))
+    );
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.token.balance(&c.merchant), 0);
+
+    // At timestamp 0, `0 + u64::MAX` fits and stores `next_charge == u64::MAX`.
+    env.ledger().set_timestamp(0);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.plan_id, plan_id);
+    assert_eq!(sub.charges, 1);
+    assert_eq!(sub.next_charge, u64::MAX);
+    assert_eq!(sub.status, SubscriptionStatus::Active);
+}
+
+#[test]
 fn get_plan_unknown_id_fails() {
     let env = Env::default();
     let c = setup(&env);
