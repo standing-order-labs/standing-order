@@ -12,3 +12,4 @@ Short records of design decisions: what we chose, why, and what it costs. New de
 | [0006](0006-minimal-admin-and-pause.md) | A minimal admin that cannot touch funds | Accepted |
 | [0007](0007-token-allow-list.md) | Default-deny token allow-list | Accepted |
 | [0008](0008-monorepo-layout.md) | Monorepo layout | Accepted |
+| [0009](0009-two-step-plan-transfer.md) | Two-step transfer of plan ownership | Proposed |
