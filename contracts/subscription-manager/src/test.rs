@@ -7,7 +7,7 @@ use soroban_sdk::{
 };
 
 use crate::{
-    ChargeManyResult, Error, Subscription, SubscriptionManager, SubscriptionManagerClient,
+    ChargeManyResult, Error, Plan, Subscription, SubscriptionManager, SubscriptionManagerClient,
     SubscriptionStatus, MAX_CHARGE_MANY, MIN_PERIOD_SECS,
 };
 
@@ -1439,6 +1439,110 @@ fn a_deactivated_plan_stays_not_due_and_other_plans_are_unaffected() {
     assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PlanInactive)));
     assert!(c.client.is_due(&other_sub));
     c.client.charge(&other_sub);
+}
+
+/// What the read-only functions return for the state built in
+/// `read_only_functions_keep_working_while_paused`.
+#[derive(Debug, PartialEq)]
+struct Views {
+    plans: [Plan; 3],
+    subs: [Subscription; 4],
+    plan_count: u64,
+    subscription_count: u64,
+    merchant_plans: Vec<u64>,
+    other_merchant_plans: Vec<u64>,
+    subscriber_subs: Vec<u64>,
+    late_subscriber_subs: Vec<u64>,
+    active_subscribers: u32,
+    admin: Option<Address>,
+    pending_admin: Option<Address>,
+    token_allowed: bool,
+    version: u32,
+}
+
+#[test]
+fn read_only_functions_keep_working_while_paused() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (plan_id, due_sub) = pausable_with_subscription(&c);
+    c.client.nominate_admin(&Address::generate(c.env));
+
+    // A second merchant, a deactivated plan, a cancelled subscription, and a
+    // subscription that is not due yet, so every read has something to show.
+    let other_merchant = Address::generate(c.env);
+    let other_plan = c
+        .client
+        .create_plan(&other_merchant, &c.token.address, &PRICE, &PERIOD);
+    let retired_plan = new_plan(&c);
+    let retired_sub = c.client.subscribe(&c.subscriber, &retired_plan);
+    c.client.deactivate_plan(&retired_plan);
+    let cancelled_sub = c.client.subscribe(&c.subscriber, &other_plan);
+    c.client.cancel(&cancelled_sub);
+    advance(c.env, PERIOD);
+    let late_subscriber = funded_subscriber(&c);
+    let not_due_sub = c.client.subscribe(&late_subscriber, &plan_id);
+    let all_subs = [due_sub, retired_sub, cancelled_sub, not_due_sub];
+
+    let views = || Views {
+        plans: [plan_id, other_plan, retired_plan].map(|id| c.client.get_plan(&id)),
+        subs: all_subs.map(|id| c.client.get_subscription(&id)),
+        plan_count: c.client.plan_count(),
+        subscription_count: c.client.subscription_count(),
+        merchant_plans: c.client.list_plans(&c.merchant, &0, &10),
+        other_merchant_plans: c.client.list_plans(&other_merchant, &0, &10),
+        subscriber_subs: c.client.list_subscriptions(&c.subscriber, &0, &10),
+        late_subscriber_subs: c.client.list_subscriptions(&late_subscriber, &0, &10),
+        active_subscribers: c.client.active_subscriber_count(&plan_id),
+        admin: c.client.get_admin(),
+        pending_admin: c.client.get_pending_admin(),
+        token_allowed: c.client.is_token_allowed(&c.token.address),
+        version: c.client.version(),
+    };
+    let before = views();
+    assert!(!c.client.is_paused());
+    assert!(c.client.is_due(&due_sub));
+    assert_eq!(before.plan_count, 3);
+    assert_eq!(before.subscription_count, 4);
+    assert_eq!(before.merchant_plans, vec![&env, plan_id, retired_plan]);
+    assert_eq!(
+        before.subscriber_subs,
+        vec![&env, due_sub, retired_sub, cancelled_sub]
+    );
+
+    c.client.pause();
+    assert!(c.client.is_paused());
+    assert_eq!(views(), before);
+    // Pages and unknown ids behave as they do when not paused.
+    assert_eq!(
+        c.client.list_plans(&c.merchant, &1, &1),
+        vec![&env, retired_plan]
+    );
+    assert_eq!(
+        c.client.list_subscriptions(&c.subscriber, &1, &2),
+        vec![&env, retired_sub, cancelled_sub]
+    );
+    assert_eq!(c.client.try_get_plan(&99), Err(Ok(Error::PlanNotFound)));
+    assert_eq!(
+        c.client.try_get_subscription(&99),
+        Err(Ok(Error::SubscriptionNotFound))
+    );
+
+    // Nothing is due while paused, even once every active subscription is
+    // past its next charge.
+    for id in all_subs {
+        assert!(!c.client.is_due(&id));
+    }
+    advance(c.env, PERIOD);
+    for id in all_subs {
+        assert!(!c.client.is_due(&id));
+    }
+    assert_eq!(views(), before);
+
+    c.client.unpause();
+    assert!(!c.client.is_paused());
+    assert_eq!(views(), before);
+    assert!(c.client.is_due(&due_sub));
+    assert!(c.client.is_due(&not_due_sub));
 }
 
 // ------------------------------------------------------------------ ttl bump
