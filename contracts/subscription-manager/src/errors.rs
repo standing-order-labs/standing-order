@@ -48,6 +48,10 @@ pub enum Error {
     ScheduleOverflow = 19,
     /// The subscriber already has an active subscription to this plan.
     DuplicateActiveSubscription = 20,
-    /// The supplied batch exceeds the bounded `charge_many` size.
+    /// The supplied batch exceeds the bounded `charge_many` or `cancel_many`
+    /// size.
     BatchTooLarge = 21,
+    /// A subscription in a `cancel_many` list belongs to a different
+    /// subscriber than the one who signed. Nothing is cancelled.
+    SubscriberMismatch = 22,
 }

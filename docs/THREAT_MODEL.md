@@ -13,7 +13,7 @@
 | Actor      | Trusted to                                                          | Not trusted to                                   |
 | ---------- | ------------------------------------------------------------------- | ------------------------------------------------ |
 | Merchant   | Create plans that describe what they sell                           | Charge more, or more often, than the plan allows |
-| Subscriber | Sign for their own subscribe and cancel calls                       | Nothing else is assumed                          |
+| Subscriber | Sign for their own subscribe and cancel calls (including `cancel_many`) | Nothing else is assumed                      |
 | Keeper     | Nothing. `charge` is permissionless and a keeper holds no privilege | Choose destination, amount or timing             |
 | Admin      | Pause the contract and choose which tokens plans may use            | Move subscriber funds or edit plans and subscriptions |
 | Token      | Behave like a SEP-41 token (for tokens on the allow-list)           | Anything, if it is not on the allow-list         |
@@ -41,6 +41,7 @@ The admin surface is deliberately small: `init_admin`, `nominate_admin` and `acc
 | 9 | Arithmetic overflow in schedule math | Checked arithmetic, release profile with `overflow-checks = true`, property tests, and plan periods capped at `MAX_PERIOD_SECS` (ten years) | Mitigated, tested |
 | 10 | Keeper griefing or spam | A failed `charge` reverts cleanly; keepers have no privileges | Mitigated |
 | 11 | Timestamp manipulation | Uses the ledger timestamp; the minimum period is one hour | Accepted |
+| 16 | Partial batch cancel leaves a subscriber half-cancelled | `cancel_many` checks every id (owner, status, duplicates) before writing anything and is bounded to 25 ids | Mitigated, tested |
 
 ## Known limitations
 

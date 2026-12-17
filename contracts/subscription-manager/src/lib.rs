@@ -57,6 +57,11 @@ pub(crate) fn next_charge_after(next_charge: u64, now: u64, period: u64) -> Opti
 /// Maximum number of subscription ids accepted by one `charge_many` call.
 pub const MAX_CHARGE_MANY: u32 = 25;
 
+/// Maximum number of subscription ids accepted by one `cancel_many` call.
+/// Matches [`MAX_CHARGE_MANY`] so one transaction stays well inside Soroban's
+/// per-transaction read and write limits.
+pub const MAX_CANCEL_MANY: u32 = 25;
+
 #[contract]
 pub struct SubscriptionManager;
 
@@ -329,19 +334,60 @@ impl SubscriptionManager {
     /// Cancel a subscription. Requires the subscriber's authorization.
     /// Subscribers should also revoke their token allowance.
     pub fn cancel(env: Env, sub_id: u64) -> Result<(), Error> {
-        let mut sub = storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)?;
+        let sub = storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)?;
         sub.subscriber.require_auth();
         if sub.status != SubscriptionStatus::Active {
             return Err(Error::SubscriptionNotActive);
         }
 
         storage::extend_instance(&env);
-        sub.status = SubscriptionStatus::Cancelled;
-        storage::set_sub(&env, sub_id, &sub);
-        storage::clear_active_subscription(&env, &sub.subscriber, sub.plan_id);
-        let active_subs = storage::active_subs(&env, sub.plan_id);
-        storage::set_active_subs(&env, sub.plan_id, active_subs.saturating_sub(1));
-        events::Cancelled { sub_id }.publish(&env);
+        cancel_subscription(&env, sub_id, sub);
+        Ok(())
+    }
+
+    /// Cancel several of `subscriber`'s subscriptions in one call, up to
+    /// [`MAX_CANCEL_MANY`] ids. Requires the subscriber's authorization once.
+    ///
+    /// All or nothing: every id is checked before anything is written. If any
+    /// id is unknown (`SubscriptionNotFound`), belongs to another subscriber
+    /// (`SubscriberMismatch`), is already cancelled or appears twice in the
+    /// list (`SubscriptionNotActive`), no subscription is cancelled. A list
+    /// longer than [`MAX_CANCEL_MANY`] returns `BatchTooLarge`. An empty list
+    /// succeeds and changes nothing.
+    ///
+    /// Like `cancel`, it works while the contract is paused, and each
+    /// cancelled subscription emits its own `Cancelled` event in list order.
+    pub fn cancel_many(env: Env, subscriber: Address, sub_ids: Vec<u64>) -> Result<(), Error> {
+        if sub_ids.len() > MAX_CANCEL_MANY {
+            return Err(Error::BatchTooLarge);
+        }
+        subscriber.require_auth();
+
+        // Check every id first, so a bad id anywhere in the list leaves all
+        // subscriptions untouched.
+        let mut subs = Vec::new(&env);
+        for (index, sub_id) in sub_ids.iter().enumerate() {
+            let sub = storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)?;
+            if sub.subscriber != subscriber {
+                return Err(Error::SubscriberMismatch);
+            }
+            // A repeated id would be cancelled twice, so it fails the same way
+            // a second `cancel` would.
+            let first_index = sub_ids.first_index_of(sub_id);
+            if sub.status != SubscriptionStatus::Active || first_index != u32::try_from(index).ok()
+            {
+                return Err(Error::SubscriptionNotActive);
+            }
+            subs.push_back((sub_id, sub));
+        }
+
+        if subs.is_empty() {
+            return Ok(());
+        }
+        storage::extend_instance(&env);
+        for (sub_id, sub) in subs.iter() {
+            cancel_subscription(&env, sub_id, sub);
+        }
         Ok(())
     }
 
@@ -570,6 +616,18 @@ fn subscription_schedule(env: &Env, plan: &Plan) -> Result<(u64, u32), Error> {
             0,
         ))
     }
+}
+
+/// Mark an active subscription cancelled, free its slot under the plan's cap
+/// and emit `Cancelled`. Callers must authenticate the subscriber and check
+/// that `sub` is active.
+fn cancel_subscription(env: &Env, sub_id: u64, mut sub: Subscription) {
+    sub.status = SubscriptionStatus::Cancelled;
+    storage::set_sub(env, sub_id, &sub);
+    storage::clear_active_subscription(env, &sub.subscriber, sub.plan_id);
+    let active_subs = storage::active_subs(env, sub.plan_id);
+    storage::set_active_subs(env, sub.plan_id, active_subs.saturating_sub(1));
+    events::Cancelled { sub_id }.publish(env);
 }
 
 /// Collect the first payment when applicable, then create the subscription.

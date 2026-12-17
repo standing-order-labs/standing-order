@@ -1,14 +1,14 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Env, IntoVal, Val, Vec,
+    Address, Env, Event, IntoVal, Val, Vec,
 };
 
 use crate::{
-    ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient, SubscriptionStatus,
-    MAX_CHARGE_MANY, MAX_PERIOD_SECS, MIN_PERIOD_SECS,
+    events, ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient,
+    SubscriptionStatus, MAX_CANCEL_MANY, MAX_CHARGE_MANY, MAX_PERIOD_SECS, MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
@@ -56,6 +56,21 @@ fn setup(env: &Env) -> Ctx<'_> {
 
 fn advance(env: &Env, secs: u64) {
     env.ledger().with_mut(|l| l.timestamp += secs);
+}
+
+/// `event` as the subscription manager would emit it, for comparing with
+/// `env.events().all()`.
+fn emitted(c: &Ctx, event: &impl Event) -> (Address, Vec<Val>, Val) {
+    (
+        c.contract_id.clone(),
+        event.topics(c.env),
+        event.data(c.env),
+    )
+}
+
+/// Events the subscription manager emitted during the last contract call.
+fn manager_events(c: &Ctx) -> soroban_sdk::testutils::ContractEvents {
+    c.env.events().all().filter_by_contract(&c.contract_id)
 }
 
 /// Puts the test token on the allow-list, first initializing an admin if the
@@ -909,6 +924,193 @@ fn cancel_allows_resubscribing_to_the_same_plan() {
 
     assert_ne!(first_sub, second_sub);
     assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+}
+
+// ------------------------------------------------------------- cancel_many
+
+/// Asserts every id in `ids` has `status`.
+fn assert_statuses(c: &Ctx, ids: &Vec<u64>, status: SubscriptionStatus) {
+    for sub_id in ids.iter() {
+        assert_eq!(c.client.get_subscription(&sub_id).status, status);
+    }
+}
+
+#[test]
+fn cancel_many_cancels_every_listed_subscription_under_one_signature() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 3);
+
+    c.client.cancel_many(&who, &ids);
+
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, who);
+    // One normal `Cancelled` event per subscription, in list order.
+    let mut expected = Vec::new(&env);
+    for sub_id in ids.iter() {
+        expected.push_back(emitted(&c, &events::Cancelled { sub_id }));
+    }
+    assert_eq!(manager_events(&c), expected);
+
+    assert_statuses(&c, &ids, SubscriptionStatus::Cancelled);
+    advance(c.env, PERIOD);
+    for sub_id in ids.iter() {
+        let plan_id = c.client.get_subscription(&sub_id).plan_id;
+        assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+        assert!(!c.client.is_due(&sub_id));
+    }
+
+    // The per-plan duplicate guard is released, so the subscriber can come back.
+    let plan_id = c.client.get_subscription(&ids.get_unchecked(0)).plan_id;
+    c.token_admin.mint(&who, &PRICE);
+    c.client.subscribe(&who, &plan_id);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+}
+
+#[test]
+fn cancel_many_with_a_foreign_id_cancels_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 2);
+    let plan_id = new_plan(&c);
+    let foreign = c.client.subscribe(&c.subscriber, &plan_id);
+
+    // The foreign id sits between two of the caller's own ids, so the first
+    // one would already have been cancelled by a cancel-as-you-go loop.
+    let mut list = Vec::new(&env);
+    list.push_back(ids.get_unchecked(0));
+    list.push_back(foreign);
+    list.push_back(ids.get_unchecked(1));
+    assert_eq!(
+        c.client.try_cancel_many(&who, &list),
+        Err(Ok(Error::SubscriberMismatch))
+    );
+    assert_statuses(&c, &list, SubscriptionStatus::Active);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+
+    // Naming someone else as the subscriber fails the same way.
+    assert_eq!(
+        c.client.try_cancel_many(&c.subscriber, &ids),
+        Err(Ok(Error::SubscriberMismatch))
+    );
+    assert_statuses(&c, &ids, SubscriptionStatus::Active);
+}
+
+#[test]
+fn cancel_many_needs_the_subscribers_own_signature() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 2);
+    let outsider = Address::generate(&env);
+
+    sign_as(
+        &c,
+        &outsider,
+        "cancel_many",
+        (who.clone(), ids.clone()).into_val(&env),
+    );
+    assert!(c.client.try_cancel_many(&who, &ids).is_err());
+    assert_statuses(&c, &ids, SubscriptionStatus::Active);
+
+    sign_as(
+        &c,
+        &who,
+        "cancel_many",
+        (who.clone(), ids.clone()).into_val(&env),
+    );
+    c.client.cancel_many(&who, &ids);
+    assert_statuses(&c, &ids, SubscriptionStatus::Cancelled);
+}
+
+#[test]
+fn cancel_many_works_while_paused() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 3);
+    c.client.pause();
+
+    c.client.cancel_many(&who, &ids);
+
+    assert!(c.client.is_paused());
+    assert_statuses(&c, &ids, SubscriptionStatus::Cancelled);
+}
+
+#[test]
+fn cancel_many_rejects_unknown_cancelled_and_repeated_ids_and_cancels_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 3);
+    let first = ids.get_unchecked(0);
+    let second = ids.get_unchecked(1);
+    let already_cancelled = ids.get_unchecked(2);
+    c.client.cancel(&already_cancelled);
+    let mut live = Vec::new(&env);
+    live.push_back(first);
+    live.push_back(second);
+
+    let mut unknown = live.clone();
+    unknown.push_back(99);
+    assert_eq!(
+        c.client.try_cancel_many(&who, &unknown),
+        Err(Ok(Error::SubscriptionNotFound))
+    );
+
+    let mut with_cancelled = live.clone();
+    with_cancelled.push_back(already_cancelled);
+    assert_eq!(
+        c.client.try_cancel_many(&who, &with_cancelled),
+        Err(Ok(Error::SubscriptionNotActive))
+    );
+
+    let mut repeated = live.clone();
+    repeated.push_back(first);
+    assert_eq!(
+        c.client.try_cancel_many(&who, &repeated),
+        Err(Ok(Error::SubscriptionNotActive))
+    );
+
+    assert_statuses(&c, &live, SubscriptionStatus::Active);
+    for sub_id in live.iter() {
+        let plan_id = c.client.get_subscription(&sub_id).plan_id;
+        assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+    }
+}
+
+#[test]
+fn cancel_many_accepts_the_maximum_and_rejects_one_more() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, MAX_CANCEL_MANY);
+
+    let mut too_many = ids.clone();
+    too_many.push_back(ids.get_unchecked(0));
+    assert_eq!(
+        c.client.try_cancel_many(&who, &too_many),
+        Err(Ok(Error::BatchTooLarge))
+    );
+    assert_statuses(&c, &ids, SubscriptionStatus::Active);
+
+    c.client.cancel_many(&who, &ids);
+    assert_statuses(&c, &ids, SubscriptionStatus::Cancelled);
+}
+
+#[test]
+fn cancel_many_with_an_empty_list_changes_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (who, ids) = subscriber_with_subscriptions(&c, 1);
+
+    c.client.cancel_many(&who, &Vec::new(&env));
+
+    assert!(manager_events(&c).events().is_empty());
+    assert_statuses(&c, &ids, SubscriptionStatus::Active);
+}
+
+#[test]
+fn new_error_codes_are_stable() {
+    assert_eq!(Error::BatchTooLarge as u32, 21);
+    assert_eq!(Error::SubscriberMismatch as u32, 22);
 }
 
 // ------------------------------------------------------------ subscriber cap

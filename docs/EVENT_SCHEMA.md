@@ -113,6 +113,10 @@ is advanced.
 ## `Cancelled`
 
 Emitted by `cancel` after the subscription status changes to `Cancelled`.
+`cancel_many` emits one `Cancelled` event for each subscription it cancels,
+in the order of the supplied list, with the same shape as a single `cancel`.
+A `cancel_many` call that fails cancels nothing and emits no events, and an
+empty list emits none.
 
 | Location | Field | Soroban type |
 | --- | --- | --- |
