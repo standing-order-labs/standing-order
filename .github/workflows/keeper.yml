@@ -27,6 +27,6 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck -w apps/keeper
       - run: npm run build -w apps/keeper
