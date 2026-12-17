@@ -69,6 +69,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `subscribe` | subscriber | Enroll in a plan; pay the first period or start a free trial. Returns `sub_id`. |
 | `subscribe_with_approval` | subscriber | Grant a bounded allowance for future charges and enroll under one authorization. |
 | `cancel` | subscriber | Cancel an active subscription. |
+| `cancel_many` | subscriber | Cancel up to 25 of your subscriptions in one transaction, all or nothing. |
 | `charge` | anyone | Pull the next payment once due. Missed periods are skipped. |
 | `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
 | `get_plan` | anyone | Read a plan by `plan_id`. |

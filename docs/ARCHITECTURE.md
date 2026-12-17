@@ -89,6 +89,26 @@ later items from being attempted. Each item retains the same state semantics as
 a standalone `charge`: only successful items move funds and advance their
 schedules.
 
+## Batch cancels
+
+A subscriber can cancel several of their subscriptions in one transaction with
+`cancel_many(subscriber, sub_ids)`, up to `MAX_CANCEL_MANY = 25` ids. It needs
+the subscriber's authorization once.
+
+- **All or nothing.** Every id is checked before anything is written. If any id
+  is unknown (`SubscriptionNotFound`), belongs to another subscriber
+  (`SubscriberMismatch`, code `22`), is already cancelled or appears twice in
+  the list (`SubscriptionNotActive`), the call fails and no subscription is
+  cancelled.
+- **Bounded.** A list with more than 25 ids returns `BatchTooLarge` before any
+  id is read.
+- **Same effect as `cancel`.** Each cancelled subscription changes exactly as
+  it would under `cancel`: its status becomes `Cancelled`, its
+  `ActiveSubscription` entry is removed, the plan's active count drops by one,
+  and a normal `Cancelled` event is emitted, in list order.
+- **Works while paused**, like `cancel`.
+- An empty list succeeds and changes nothing.
+
 ## Scheduling rules
 
 - A plan's `period` must be between `MIN_PERIOD_SECS` (3,600 seconds, one hour) and `MAX_PERIOD_SECS` (315,360,000 seconds, ten 365-day years), inclusive. `create_plan` returns `InvalidPeriod` outside that range. Ten years is longer than any real billing cycle and keeps schedule arithmetic far from the `u64` limit. The bound is checked only when a plan is created; it does not change plans that already exist.
@@ -143,6 +163,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
 | `subscribe_with_approval` | subscriber         | Approves a bounded future allowance and subscribes under one auth tree |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
+| `cancel_many`     | `subscriber` argument     | All-or-nothing cancel of up to 25 of that subscriber's subscriptions; allowed while paused |
 | `charge`            | none (permissionless)     | Reverts with `ContractPaused` while paused                                                       |
 | `charge_many`       | none (permissionless)     | Attempts at most 25 ids and returns a result for every in-bound item                              |
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
@@ -188,7 +209,8 @@ The contract returns the following error codes. The canonical definitions live i
 | 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
 | 19   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
 | 20   | `DuplicateActiveSubscription` | Subscriber already has an active subscription to the plan     |
-| 21   | `BatchTooLarge`           | `charge_many` was given more than 25 subscription ids           |
+| 21   | `BatchTooLarge`           | `charge_many` or `cancel_many` was given more than 25 subscription ids |
+| 22   | `SubscriberMismatch`      | A `cancel_many` list contains a subscription that belongs to another subscriber |
 
 ## Security considerations
 

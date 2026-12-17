@@ -12,6 +12,7 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | `subscribe`       | `subscriber` argument   |
 | `set_max_subscribers` | the plan's merchant |
 | `cancel`          | the subscription's subscriber |
+| `cancel_many`     | `subscriber` argument (owner of every listed subscription) |
 | `charge`          | nobody (permissionless) |
 
 ## Error codes
@@ -28,6 +29,8 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | 8    | `PaymentFailed`         | Token transfer failed (balance/allowance)       |
 | 9    | `PlanAlreadyInactive`   | Plan already deactivated                        |
 | 16   | `PlanFull`              | Plan reached its `max_subscribers` cap          |
+| 21   | `BatchTooLarge`         | `charge_many` or `cancel_many` given more than 25 ids |
+| 22   | `SubscriberMismatch`    | `cancel_many` list holds another subscriber's subscription |
 
 ## Events
 
