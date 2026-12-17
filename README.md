@@ -66,9 +66,13 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `set_max_subscribers` | merchant | Set or remove a plan's active-subscription cap. |
 | `deactivate_plan` | merchant | Stop new subscriptions and further charges on a plan. |
 | `set_trial_period` | merchant | Set or remove the free-trial period for new subscribers. |
+| `nominate_merchant` | merchant | Nominate a new merchant for a plan (step 1 of a two-step transfer). |
+| `cancel_merchant_nomination` | merchant | Withdraw a pending plan transfer. |
+| `accept_merchant` | nominee | Accept a plan; later charges and new subscriptions pay the new merchant. |
 | `subscribe` | subscriber | Enroll in a plan; pay the first period or start a free trial. Returns `sub_id`. |
 | `subscribe_with_approval` | subscriber | Grant a bounded allowance for future charges and enroll under one authorization. |
 | `cancel` | subscriber | Cancel an active subscription. |
+| `cancel_many` | subscriber | Cancel up to 25 of your subscriptions in one transaction, all or nothing. |
 | `charge` | anyone | Pull the next payment once due. Missed periods are skipped. |
 | `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
 | `get_plan` | anyone | Read a plan by `plan_id`. |
@@ -77,10 +81,11 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `subscription_count` | anyone | Return the number of subscriptions created. |
 | `active_subscriber_count` | anyone | Return the active-subscriber count for a plan. |
 | `list_subscriptions` | anyone | Page subscription ids for a subscriber in creation order. |
-| `list_plans` | anyone | Page plan ids for a merchant in creation order. |
+| `list_plans` | anyone | Page plan ids for a merchant in the order they were created or received. |
 | `is_due` | anyone | Check whether a subscription passes the time and status checks for `charge`. |
 | `get_admin` | anyone | Read the current admin, if initialized. |
 | `get_pending_admin` | anyone | Read the pending admin nomination, if present. |
+| `get_pending_merchant` | anyone | Read a plan's pending merchant nomination, if present. |
 | `is_paused` | anyone | Return whether the contract is paused. |
 | `is_token_allowed` | anyone | Check whether a token is on the allow-list. |
 | `version` | anyone | Return the contract ABI version. |
