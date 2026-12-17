@@ -11,6 +11,9 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | `deactivate_plan` | the plan's merchant     |
 | `subscribe`       | `subscriber` argument   |
 | `set_max_subscribers` | the plan's merchant |
+| `nominate_merchant` | the plan's merchant |
+| `cancel_merchant_nomination` | the plan's merchant |
+| `accept_merchant` | the plan's pending nominee |
 | `cancel`          | the subscription's subscriber |
 | `cancel_many`     | `subscriber` argument (owner of every listed subscription) |
 | `charge`          | nobody (permissionless) |
@@ -31,10 +34,12 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | 16   | `PlanFull`              | Plan reached its `max_subscribers` cap          |
 | 21   | `BatchTooLarge`         | `charge_many` or `cancel_many` given more than 25 ids |
 | 22   | `SubscriberMismatch`    | `cancel_many` list holds another subscriber's subscription |
+| 23   | `NoPendingMerchant`     | No pending plan transfer to accept or withdraw  |
+| 24   | `NomineeIsMerchant`     | A merchant nominated themselves                 |
 
 ## Events
 
-`PlanCreated`, `PlanDeactivated`, `TrialPeriodSet`, `Subscribed`, `Charged`, `Cancelled`. Ids are indexed as topics.
+`PlanCreated`, `PlanDeactivated`, `TrialPeriodSet`, `Subscribed`, `Charged`, `Cancelled`, `MerchantNominated`, `MerchantNominationCancelled`, `PlanTransferred`. Ids are indexed as topics. See [`docs/EVENT_SCHEMA.md`](../../docs/EVENT_SCHEMA.md).
 
 ## Develop
 

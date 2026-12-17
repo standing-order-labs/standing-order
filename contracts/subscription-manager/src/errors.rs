@@ -54,4 +54,9 @@ pub enum Error {
     /// A subscription in a `cancel_many` list belongs to a different
     /// subscriber than the one who signed. Nothing is cancelled.
     SubscriberMismatch = 22,
+    /// `accept_merchant` or `cancel_merchant_nomination` was called on a plan
+    /// with no pending transfer.
+    NoPendingMerchant = 23,
+    /// `nominate_merchant` named the plan's current merchant.
+    NomineeIsMerchant = 24,
 }
