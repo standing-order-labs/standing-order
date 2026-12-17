@@ -91,6 +91,7 @@ schedules.
 
 ## Scheduling rules
 
+- A plan's `period` must be between `MIN_PERIOD_SECS` (3,600 seconds, one hour) and `MAX_PERIOD_SECS` (315,360,000 seconds, ten 365-day years), inclusive. `create_plan` returns `InvalidPeriod` outside that range. Ten years is longer than any real billing cycle and keeps schedule arithmetic far from the `u64` limit. The bound is checked only when a plan is created; it does not change plans that already exist.
 - Without a trial (`trial_period == 0`, the default): the first period is paid on `subscribe`, so `charges = 1` and `next_charge = subscribe_time + period` at enrolment.
 - With a trial (`trial_period > 0`): nothing is paid on `subscribe`, so `charges = 0` and `next_charge = subscribe_time + trial_period`. The first payment is due at exactly that timestamp (`charge` one second earlier returns `NotDue`), and after it the subscription follows the normal `period` schedule.
 - Cancelling during the trial means nothing is ever charged.
@@ -168,7 +169,7 @@ The contract returns the following error codes. The canonical definitions live i
 | Code | Name                      | When it is returned                                            |
 | ---- | ------------------------- | -------------------------------------------------------------- |
 | 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
-| 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS`                  |
+| 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS` or longer than `MAX_PERIOD_SECS` |
 | 3    | `PlanNotFound`            | No plan exists for the given id                                |
 | 4    | `PlanInactive`            | Plan was deactivated by its merchant                           |
 | 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |

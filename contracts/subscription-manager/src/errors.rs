@@ -7,7 +7,8 @@ use soroban_sdk::contracterror;
 pub enum Error {
     /// Plan amount must be strictly positive.
     InvalidAmount = 1,
-    /// Plan period is shorter than `MIN_PERIOD_SECS`.
+    /// Plan period is shorter than `MIN_PERIOD_SECS` or longer than
+    /// `MAX_PERIOD_SECS`.
     InvalidPeriod = 2,
     /// No plan exists with the given id.
     PlanNotFound = 3,

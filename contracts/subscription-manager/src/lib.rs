@@ -30,6 +30,15 @@ use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
 /// "charge every second" plans.
 pub const MIN_PERIOD_SECS: u64 = 3_600;
 
+/// Longest allowed billing period: ten 365-day years (315,360,000 seconds).
+///
+/// That is longer than any real billing cycle, multi-year licences included,
+/// so no sensible plan is refused. It keeps every plan readable as "charge
+/// every N days, months or years", and it keeps `next_charge` arithmetic far
+/// below `u64::MAX`: `now + period` cannot overflow until ledger timestamps
+/// are about 580 billion years past 1970.
+pub const MAX_PERIOD_SECS: u64 = 10 * 365 * 24 * 3_600;
+
 /// The `next_charge` after a successful charge at `now`, or `None` if it
 /// cannot be represented.
 ///
@@ -158,7 +167,7 @@ impl SubscriptionManager {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
-        if period < MIN_PERIOD_SECS {
+        if !(MIN_PERIOD_SECS..=MAX_PERIOD_SECS).contains(&period) {
             return Err(Error::InvalidPeriod);
         }
         if !storage::is_token_allowed(&env, &token) {
