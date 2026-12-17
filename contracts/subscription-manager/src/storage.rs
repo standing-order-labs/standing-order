@@ -239,3 +239,50 @@ pub fn add_plan_of(env: &Env, merchant: &Address, plan_id: u64) {
         .persistent()
         .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
+
+/// Remove `plan_id` from `merchant`'s plan index, keeping the order of the
+/// rest. The key is deleted when no plans are left.
+pub fn remove_plan_of(env: &Env, merchant: &Address, plan_id: u64) {
+    let key = DataKey::PlansOf(merchant.clone());
+    let Some(mut ids) = env.storage().persistent().get::<_, Vec<u64>>(&key) else {
+        return;
+    };
+    let Some(index) = ids.first_index_of(plan_id) else {
+        return;
+    };
+    ids.remove(index);
+    if ids.is_empty() {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &ids);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+}
+
+/// Account nominated to take over a plan, if a transfer is pending.
+pub fn get_pending_merchant(env: &Env, plan_id: u64) -> Option<Address> {
+    let key = DataKey::PendingMerchant(plan_id);
+    let nominee: Option<Address> = env.storage().persistent().get(&key);
+    if nominee.is_some() {
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    nominee
+}
+
+pub fn set_pending_merchant(env: &Env, plan_id: u64, nominee: &Address) {
+    let key = DataKey::PendingMerchant(plan_id);
+    env.storage().persistent().set(&key, nominee);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+pub fn clear_pending_merchant(env: &Env, plan_id: u64) {
+    env.storage()
+        .persistent()
+        .remove(&DataKey::PendingMerchant(plan_id));
+}

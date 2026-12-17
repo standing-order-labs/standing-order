@@ -40,15 +40,28 @@ stateDiagram-v2
 
 A plan may be deactivated by its merchant at any time. A deactivated plan accepts no new subscribers and none of its subscriptions can be charged; subscriptions remain `Active` in storage.
 
+An active plan can also be handed to a new merchant through a two-step transfer (see [Plan ownership transfer](#plan-ownership-transfer)).
+
 ## Subscriber cap
 
 A merchant can limit how many **active** subscriptions a plan accepts with `set_max_subscribers(plan_id, Some(n))` (merchant authorization; the plan must be active). `None` removes the cap.
 
 - **Default:** new plans have `max_subscribers = None`, i.e. no cap.
 - **Enforcement:** `subscribe` fails with `PlanFull` (error code `16`) when the plan already has `n` active subscriptions. The check runs before any funds move.
-- **Counting:** the contract keeps an `ActiveSubs(plan_id)` counter in persistent storage (`u32`, TTL extended on read/write like `Plan`). `subscribe` increments it and `cancel` decrements it, so cancelling frees a slot. `active_subscriber_count(plan_id)` exposes it.
+- **Counting:** the contract keeps an `ActiveSubs(plan_id)` counter in persistent storage (`u32`, TTL extended on read/write like `Plan`). `subscribe` increments it and `cancel` decrements it, so cancelling frees a slot. `active_subscriber_count(plan_id)` exposes it (see [Active subscriber count](#active-subscriber-count)).
 - **Lowering the cap** below the current count never cancels anyone. Existing subscriptions keep being charged; new subscriptions are refused until enough subscribers cancel.
 - Changes emit a `MaxSubscribersSet { plan_id, max_subscribers }` event.
+
+## Active subscriber count
+
+`active_subscriber_count(plan_id)` is a read-only function that returns how many `Active` subscriptions a plan has. Merchants, frontends and the subscriber cap all use the same number.
+
+- It reads the `ActiveSubs(plan_id)` counter that the subscriber cap already keeps, so there is no second copy of the count to fall out of sync.
+- `subscribe` and `subscribe_with_approval` raise it by one when the subscription is created. A subscribe that fails (for example because the first payment fails) leaves it unchanged.
+- `cancel` lowers it by one, and `cancel_many` lowers it by one for each cancelled id. Cancelling also works while the contract is paused, and the count follows.
+- Cancelled subscriptions are never counted. A second `cancel` of the same subscription fails with `SubscriptionNotActive` and does not lower the count again.
+- `charge`, `pause`, `deactivate_plan` and a plan ownership transfer do not change it. A deactivated plan's subscriptions stay `Active` in storage until each subscriber cancels, so they are still counted.
+- An unknown plan id returns `0`.
 
 ## Duplicate active subscriptions
 
@@ -89,8 +102,59 @@ later items from being attempted. Each item retains the same state semantics as
 a standalone `charge`: only successful items move funds and advance their
 schedules.
 
+## Batch cancels
+
+A subscriber can cancel several of their subscriptions in one transaction with
+`cancel_many(subscriber, sub_ids)`, up to `MAX_CANCEL_MANY = 25` ids. It needs
+the subscriber's authorization once.
+
+- **All or nothing.** Every id is checked before anything is written. If any id
+  is unknown (`SubscriptionNotFound`), belongs to another subscriber
+  (`SubscriberMismatch`, code `22`), is already cancelled or appears twice in
+  the list (`SubscriptionNotActive`), the call fails and no subscription is
+  cancelled.
+- **Bounded.** A list with more than 25 ids returns `BatchTooLarge` before any
+  id is read.
+- **Same effect as `cancel`.** Each cancelled subscription changes exactly as
+  it would under `cancel`: its status becomes `Cancelled`, its
+  `ActiveSubscription` entry is removed, the plan's active count drops by one,
+  and a normal `Cancelled` event is emitted, in list order.
+- **Works while paused**, like `cancel`.
+- An empty list succeeds and changes nothing.
+
+## Plan ownership transfer
+
+A merchant can hand an active plan to another account in two steps (decision
+record: [ADR 0009](adr/0009-two-step-plan-transfer.md)):
+
+1. The current merchant calls `nominate_merchant(plan_id, new_merchant)`. This
+   stores `PendingMerchant(plan_id)` and emits `MerchantNominated`. Nominating
+   again replaces the pending nominee; `cancel_merchant_nomination(plan_id)`
+   withdraws it and emits `MerchantNominationCancelled`.
+2. The nominee calls `accept_merchant(plan_id)`. The plan's `merchant` becomes
+   the nominee, the plan moves from the old merchant's `PlansOf` index to the
+   end of the new merchant's, the nomination is cleared, and `PlanTransferred
+   { from, to }` is emitted.
+
+What changes and what does not:
+
+- The plan's token, amount, period, trial, cap and active flag are unchanged,
+  and existing subscriptions keep their `next_charge`, `charges` and status.
+- Every payment after acceptance goes to the new merchant, because `charge`
+  and `subscribe` read `plan.merchant` when they run. Earlier payments stay
+  with the old merchant.
+- Only the new merchant can manage the plan afterwards, including nominating
+  someone else or handing it back.
+- `nominate_merchant` and `accept_merchant` return `PlanInactive` for a
+  deactivated plan and `ContractPaused` while paused.
+  `cancel_merchant_nomination` works in both cases.
+- `nominate_merchant` returns `NomineeIsMerchant` (code `24`) when the merchant
+  nominates themselves; `accept_merchant` and `cancel_merchant_nomination`
+  return `NoPendingMerchant` (code `23`) when nothing is pending.
+
 ## Scheduling rules
 
+- A plan's `period` must be between `MIN_PERIOD_SECS` (3,600 seconds, one hour) and `MAX_PERIOD_SECS` (315,360,000 seconds, ten 365-day years), inclusive. `create_plan` returns `InvalidPeriod` outside that range. Ten years is longer than any real billing cycle and keeps schedule arithmetic far from the `u64` limit. The bound is checked only when a plan is created; it does not change plans that already exist.
 - Without a trial (`trial_period == 0`, the default): the first period is paid on `subscribe`, so `charges = 1` and `next_charge = subscribe_time + period` at enrolment.
 - With a trial (`trial_period > 0`): nothing is paid on `subscribe`, so `charges = 0` and `next_charge = subscribe_time + trial_period`. The first payment is due at exactly that timestamp (`charge` one second earlier returns `NotDue`), and after it the subscription follows the normal `period` schedule.
 - Cancelling during the trial means nothing is ever charged.
@@ -114,7 +178,8 @@ schedules.
 | `Sub(sub_id)`      | persistent | `Subscription` | TTL extended on read/write                         |
 | `SubscriptionsOf(subscriber)` | persistent | `Vec<u64>`    | Ordered list of `sub_id`s for `subscriber`; TTL extended on read/write |
 | `ActiveSubscription(subscriber, plan_id)` | persistent | `u64` | Current active subscription id; removed on cancellation |
-| `PlansOf(merchant)`          | persistent | `Vec<u64>`     | Ordered list of `plan_id`s created by `merchant`; TTL extended on read/write |
+| `PlansOf(merchant)`          | persistent | `Vec<u64>`     | Ordered list of `plan_id`s created by or transferred to `merchant`; TTL extended on read/write |
+| `PendingMerchant(plan_id)` | persistent | `Address` | Nominee for a two-step plan transfer; removed on acceptance or withdrawal; TTL extended on read/write |
 
 TTLs: threshold 15 days, extend to 30 days (in ledgers, assuming ~5s ledgers).
 
@@ -122,7 +187,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 `SubscriptionsOf(subscriber)` grows linearly with the number of subscriptions created by that subscriber (both active and cancelled entries remain in creation order). `list_subscriptions(subscriber, start, limit)` reads this key, extends its TTL when present, and returns a 0-based page of up to `limit` subscription ids (or an empty list if `limit == 0` or `start` is out of range).
 
-`PlansOf(merchant)` is appended to by `create_plan` and grows linearly with the number of plans that merchant has created (deactivated plans stay in the list, in creation order). `list_plans(merchant, start, limit)` reads this key, extends its TTL to 30 days when it is below the 15-day threshold, and returns a 0-based page of up to `limit` plan ids. It returns an empty list when the merchant has no plans, `limit == 0`, or `start` is out of range; `start + limit` saturates instead of overflowing. Every `create_plan` write also extends the index TTL, so an active merchant's index does not expire.
+`PlansOf(merchant)` is appended to by `create_plan` and by `accept_merchant`, and grows linearly with the number of plans that merchant has created or received (deactivated plans stay in the list). It is ordered by when each plan was created or received. `accept_merchant` removes a transferred plan from the previous merchant's list, keeping the order of the rest, and deletes the key when the list becomes empty. `list_plans(merchant, start, limit)` reads this key, extends its TTL to 30 days when it is below the 15-day threshold, and returns a 0-based page of up to `limit` plan ids. It returns an empty list when the merchant has no plans, `limit == 0`, or `start` is out of range; `start + limit` saturates instead of overflowing. Every `create_plan` write also extends the index TTL, so an active merchant's index does not expire.
 
 ## Authorization model
 
@@ -131,17 +196,21 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `init_admin`      | initial admin             | One-time setup; fails with `AdminAlreadyInitialized` thereafter |
 | `nominate_admin`  | current admin             | Starts two-step admin transfer (`PendingAdmin`)                |
 | `accept_admin`    | pending admin             | Completes two-step transfer and clears `PendingAdmin`          |
-| `pause`           | current admin             | Blocks `create_plan`, `subscribe`, and `charge`                |
-| `unpause`         | current admin             | Re-enables `create_plan`, `subscribe`, and `charge`            |
+| `pause`           | current admin             | Blocks `create_plan`, `subscribe`, `charge`, `nominate_merchant` and `accept_merchant` |
+| `unpause`         | current admin             | Re-enables the calls blocked by `pause`                        |
 | `allow_token`     | current admin             | Adds a token to the allow-list; `TokenAlreadyAllowed` if listed |
 | `disallow_token`  | current admin             | Removes a token; `TokenNotAllowed` if not listed               |
 | `create_plan`     | merchant                  | Reverts with `ContractPaused` while paused and `TokenNotAllowed` for unlisted tokens |
 | `set_max_subscribers` | plan's merchant      | Requires the plan to be active; remains allowed while paused |
 | `deactivate_plan` | plan's merchant           | Remains allowed while paused                                   |
 | `set_trial_period` | plan's merchant          | Requires the plan to be active; remains allowed while paused |
+| `nominate_merchant` | plan's merchant         | Starts a two-step plan transfer; requires an active plan; reverts with `ContractPaused` while paused |
+| `cancel_merchant_nomination` | plan's merchant | Withdraws a pending plan transfer; remains allowed while paused |
+| `accept_merchant` | pending nominee           | Completes the transfer; requires an active plan; reverts with `ContractPaused` while paused |
 | `subscribe`       | subscriber                | Reverts with `ContractPaused` while paused                     |
 | `subscribe_with_approval` | subscriber         | Approves a bounded future allowance and subscribes under one auth tree |
 | `cancel`          | subscription's subscriber | Always allowed, including while paused                         |
+| `cancel_many`     | `subscriber` argument     | All-or-nothing cancel of up to 25 of that subscriber's subscriptions; allowed while paused |
 | `charge`            | none (permissionless)     | Reverts with `ContractPaused` while paused                                                       |
 | `charge_many`       | none (permissionless)     | Attempts at most 25 ids and returns a result for every in-bound item                              |
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
@@ -149,12 +218,13 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `get_subscription` | none (read-only) | Returns `SubscriptionNotFound` for an unknown id |
 | `plan_count` | none (read-only) | Returns the last issued plan id / number of plans created |
 | `subscription_count` | none (read-only) | Returns the last issued subscription id / number of subscriptions created |
-| `active_subscriber_count` | none (read-only) | Returns `0` for unknown plans and cancelled/removed subscriptions |
+| `active_subscriber_count` | none (read-only) | Returns the number of `Active` subscriptions on a plan; never counts cancelled ones; `0` for unknown plans |
 | `list_subscriptions` | none (read-only) | Pages a subscriber's subscription ids; returns an empty vector for an invalid page |
-| `list_plans` | none (read-only) | Pages a merchant's plan ids; returns an empty vector for an invalid page |
+| `list_plans` | none (read-only) | Pages a merchant's plan ids (created or received); returns an empty vector for an invalid page |
 | `is_due` | none (read-only) | Never authorizes a payment; returns `false` for paused, missing, cancelled, inactive, or not-yet-due subscriptions |
 | `get_admin` | none (read-only) | Returns the current admin or `None` |
 | `get_pending_admin` | none (read-only) | Returns the nominated admin or `None` |
+| `get_pending_merchant` | none (read-only) | Returns a plan's nominated merchant, or `None` when no transfer is pending or the plan is unknown |
 | `is_paused` | none (read-only) | Returns the pause state |
 | `is_token_allowed` | none (read-only) | Returns whether a token is allow-listed |
 | `version` | none (read-only) | Returns the contract version |
@@ -168,9 +238,9 @@ The contract returns the following error codes. The canonical definitions live i
 | Code | Name                      | When it is returned                                            |
 | ---- | ------------------------- | -------------------------------------------------------------- |
 | 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
-| 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS`                  |
+| 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS` or longer than `MAX_PERIOD_SECS` |
 | 3    | `PlanNotFound`            | No plan exists for the given id                                |
-| 4    | `PlanInactive`            | Plan was deactivated by its merchant                           |
+| 4    | `PlanInactive`            | Plan was deactivated by its merchant (also returned by `nominate_merchant` and `accept_merchant`) |
 | 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |
 | 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
 | 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
@@ -179,7 +249,7 @@ The contract returns the following error codes. The canonical definitions live i
 | 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
 | 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
 | 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
-| 13   | `ContractPaused`          | `create_plan`, `subscribe`, or `charge` called while paused    |
+| 13   | `ContractPaused`          | `create_plan`, `subscribe`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 | 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
 | 16   | `PlanFull`                | `subscribe` when the plan already has `max_subscribers` active subscriptions |
@@ -187,13 +257,17 @@ The contract returns the following error codes. The canonical definitions live i
 | 18   | `TokenAlreadyAllowed`     | `allow_token` with a token already on the allow-list           |
 | 19   | `ScheduleOverflow`        | The next charge date would be past `u64::MAX`; nothing is charged |
 | 20   | `DuplicateActiveSubscription` | Subscriber already has an active subscription to the plan     |
-| 21   | `BatchTooLarge`           | `charge_many` was given more than 25 subscription ids           |
+| 21   | `BatchTooLarge`           | `charge_many` or `cancel_many` was given more than 25 subscription ids |
+| 22   | `SubscriberMismatch`      | A `cancel_many` list contains a subscription that belongs to another subscriber |
+| 23   | `NoPendingMerchant`       | `accept_merchant` or `cancel_merchant_nomination` on a plan with no pending transfer |
+| 24   | `NomineeIsMerchant`       | `nominate_merchant` named the plan's current merchant          |
 
 ## Security considerations
 
 | Risk | Mitigation / status |
 | ---- | ------------------- |
 | Merchant over-charging | Amount fixed in plan; one charge per period; bounded by subscriber allowance. |
+| Payee change through plan transfer | Two signatures (current merchant and nominee); terms unchanged; public `MerchantNominated` / `PlanTransferred` events; blocked while paused; subscribers can always cancel. See [ADR 0009](adr/0009-two-step-plan-transfer.md). |
 | Stale approvals after cancel | `cancel` stops charges in this contract, but allowances persist on the token. Clients should revoke with `approve(..., 0, ...)`. Tracked in the backlog. |
 | Malicious token contract | Plans can only use tokens the admin has put on the allow-list (see [Token allow-list](#token-allow-list)). Frontends should still show which token a plan uses. |
 | Re-entrancy through the token | `charge` calls `transfer_from` before it updates the subscription, but Soroban rejects any call back into a contract that is already on the call stack. See [Re-entrancy](#re-entrancy). |

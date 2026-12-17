@@ -7,7 +7,8 @@ use soroban_sdk::contracterror;
 pub enum Error {
     /// Plan amount must be strictly positive.
     InvalidAmount = 1,
-    /// Plan period is shorter than `MIN_PERIOD_SECS`.
+    /// Plan period is shorter than `MIN_PERIOD_SECS` or longer than
+    /// `MAX_PERIOD_SECS`.
     InvalidPeriod = 2,
     /// No plan exists with the given id.
     PlanNotFound = 3,
@@ -47,6 +48,15 @@ pub enum Error {
     ScheduleOverflow = 19,
     /// The subscriber already has an active subscription to this plan.
     DuplicateActiveSubscription = 20,
-    /// The supplied batch exceeds the bounded `charge_many` size.
+    /// The supplied batch exceeds the bounded `charge_many` or `cancel_many`
+    /// size.
     BatchTooLarge = 21,
+    /// A subscription in a `cancel_many` list belongs to a different
+    /// subscriber than the one who signed. Nothing is cancelled.
+    SubscriberMismatch = 22,
+    /// `accept_merchant` or `cancel_merchant_nomination` was called on a plan
+    /// with no pending transfer.
+    NoPendingMerchant = 23,
+    /// `nominate_merchant` named the plan's current merchant.
+    NomineeIsMerchant = 24,
 }

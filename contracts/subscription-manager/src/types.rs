@@ -4,7 +4,9 @@ use soroban_sdk::{contracttype, Address};
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Plan {
-    /// Account that receives every payment.
+    /// Account that receives every payment and manages the plan. It changes
+    /// only through the two-step `nominate_merchant` / `accept_merchant`
+    /// transfer.
     pub merchant: Address,
     /// SEP-41 token used for payment.
     pub token: Address,
@@ -69,4 +71,7 @@ pub enum DataKey {
     SubscriptionsOf(Address),
     /// Active subscription id for one subscriber and plan. Removed on cancellation.
     ActiveSubscription(Address, u64),
+    /// Account nominated to take over a plan. Removed on acceptance or
+    /// cancellation.
+    PendingMerchant(u64),
 }
