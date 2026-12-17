@@ -213,3 +213,75 @@ default sparse event data map.
 ```
 
 When the cap is removed, the data projection is `{}`.
+
+## `MerchantNominated`
+
+Emitted by `nominate_merchant` when a plan's merchant nominates another account
+to take over the plan. A later nomination for the same plan replaces this one;
+indexers should treat the latest `merchant_nominated` event for a plan as the
+pending nomination until a `plan_transferred` or
+`merchant_nomination_cancelled` event for that plan follows.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `merchant_nominated` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | `merchant` | `Address` |
+| Data | `nominee` | `Address` |
+
+```json
+{
+  "event": "merchant_nominated",
+  "topics": ["merchant_nominated", "1"],
+  "data": {
+    "merchant": "<current-merchant-address>",
+    "nominee": "<nominee-address>"
+  }
+}
+```
+
+## `MerchantNominationCancelled`
+
+Emitted by `cancel_merchant_nomination` after the merchant withdraws a pending
+nomination. The plan is unchanged.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `merchant_nomination_cancelled` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | `nominee` | `Address` |
+
+```json
+{
+  "event": "merchant_nomination_cancelled",
+  "topics": ["merchant_nomination_cancelled", "1"],
+  "data": {
+    "nominee": "<nominee-address>"
+  }
+}
+```
+
+## `PlanTransferred`
+
+Emitted by `accept_merchant` after the nominee accepts. From this event on,
+`to` is the plan's merchant: every later `charged` event for the plan's
+subscriptions pays `to`, and `PlanCreated.merchant` no longer names the
+current merchant. The plan's token, amount and period are unchanged.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `plan_transferred` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | `from` | `Address` |
+| Data | `to` | `Address` |
+
+```json
+{
+  "event": "plan_transferred",
+  "topics": ["plan_transferred", "1"],
+  "data": {
+    "from": "<previous-merchant-address>",
+    "to": "<new-merchant-address>"
+  }
+}
+```

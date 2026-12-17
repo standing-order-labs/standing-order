@@ -1111,6 +1111,8 @@ fn cancel_many_with_an_empty_list_changes_nothing() {
 fn new_error_codes_are_stable() {
     assert_eq!(Error::BatchTooLarge as u32, 21);
     assert_eq!(Error::SubscriberMismatch as u32, 22);
+    assert_eq!(Error::NoPendingMerchant as u32, 23);
+    assert_eq!(Error::NomineeIsMerchant as u32, 24);
 }
 
 // ------------------------------------------------------------ subscriber cap
@@ -2286,6 +2288,436 @@ fn admin_error_codes_are_stable() {
     assert_eq!(Error::NotPaused as u32, 15);
     assert_eq!(Error::TokenNotAllowed as u32, 17);
     assert_eq!(Error::TokenAlreadyAllowed as u32, 18);
+}
+
+// ------------------------------------------------- plan ownership transfer
+
+/// Nominates `to` for `plan_id` and has them accept, with mocked auths.
+fn transfer_plan(c: &Ctx, plan_id: u64, to: &Address) {
+    c.client.nominate_merchant(&plan_id, to);
+    c.client.accept_merchant(&plan_id);
+}
+
+#[test]
+fn plan_transfer_moves_ownership_only_after_the_nominee_accepts() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.set_max_subscribers(&plan_id, &Some(5));
+    c.client.set_trial_period(&plan_id, &TRIAL);
+    let before = c.client.get_plan(&plan_id);
+    let new_merchant = Address::generate(&env);
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+
+    c.client.nominate_merchant(&plan_id, &new_merchant);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, c.merchant);
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::MerchantNominated {
+            plan_id,
+            merchant: c.merchant.clone(),
+            nominee: new_merchant.clone(),
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+
+    // A nomination on its own changes nothing about the plan.
+    assert_eq!(
+        c.client.get_pending_merchant(&plan_id),
+        Some(new_merchant.clone())
+    );
+    assert_eq!(c.client.get_plan(&plan_id), before);
+
+    c.client.accept_merchant(&plan_id);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, new_merchant);
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::PlanTransferred {
+            plan_id,
+            from: c.merchant.clone(),
+            to: new_merchant.clone(),
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+
+    // Only the merchant changed: token, amount, period, trial, cap and
+    // status are exactly what they were.
+    let after = c.client.get_plan(&plan_id);
+    assert_eq!(after.merchant, new_merchant);
+    let mut unchanged = after.clone();
+    unchanged.merchant = c.merchant.clone();
+    assert_eq!(unchanged, before);
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+
+    // The plan moved between the merchants' indexes.
+    assert!(c.client.list_plans(&c.merchant, &0, &10).is_empty());
+    let mut received = Vec::new(&env);
+    received.push_back(plan_id);
+    assert_eq!(c.client.list_plans(&new_merchant, &0, &10), received);
+}
+
+#[test]
+fn existing_subscriptions_keep_their_terms_and_future_charges_pay_the_new_merchant() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let late_who = funded_subscriber(&c);
+    let late = c.client.subscribe(&late_who, &plan_id);
+    let sub_before = c.client.get_subscription(&sub_id);
+    let new_merchant = Address::generate(&env);
+
+    transfer_plan(&c, plan_id, &new_merchant);
+
+    // Subscriptions are untouched by the transfer itself.
+    assert_eq!(c.client.get_subscription(&sub_id), sub_before);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 2);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.token.balance(&new_merchant), 0);
+
+    // The next charge is due on the original schedule and pays the new
+    // merchant the original amount.
+    advance(c.env, PERIOD - 1);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::NotDue)));
+    advance(c.env, 1);
+    c.client.charge(&sub_id);
+    let sub = c.client.get_subscription(&sub_id);
+    assert_eq!(sub.charges, 2);
+    assert_eq!(sub.next_charge, START + 2 * PERIOD);
+    assert_eq!(c.token.balance(&new_merchant), PRICE);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+
+    // Keepers' batch charges follow the plan too.
+    let mut batch = Vec::new(&env);
+    batch.push_back(late);
+    c.client.charge_many(&batch);
+    assert_eq!(c.client.get_subscription(&late).charges, 2);
+    assert_eq!(c.token.balance(&new_merchant), PRICE * 2);
+
+    // New subscribers pay the new merchant from the first period.
+    let newcomer = funded_subscriber(&c);
+    c.client.subscribe(&newcomer, &plan_id);
+    assert_eq!(c.token.balance(&new_merchant), PRICE * 3);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.token.balance(&c.contract_id), 0);
+}
+
+#[test]
+fn a_pending_nomination_can_be_replaced_and_only_the_latest_nominee_can_accept() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let replaced = Address::generate(&env);
+    let nominee = Address::generate(&env);
+
+    c.client.nominate_merchant(&plan_id, &replaced);
+    c.client.nominate_merchant(&plan_id, &nominee);
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::MerchantNominated {
+            plan_id,
+            merchant: c.merchant.clone(),
+            nominee: nominee.clone(),
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+    assert_eq!(
+        c.client.get_pending_merchant(&plan_id),
+        Some(nominee.clone())
+    );
+
+    // The replaced nominee's signature no longer completes the transfer.
+    sign_as(&c, &replaced, "accept_merchant", (plan_id,).into_val(&env));
+    assert!(c.client.try_accept_merchant(&plan_id).is_err());
+    assert_eq!(c.client.get_plan(&plan_id).merchant, c.merchant);
+
+    sign_as(&c, &nominee, "accept_merchant", (plan_id,).into_val(&env));
+    c.client.accept_merchant(&plan_id);
+    assert_eq!(c.client.get_plan(&plan_id).merchant, nominee);
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+}
+
+#[test]
+fn a_cancelled_nomination_cannot_be_accepted() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let nominee = Address::generate(&env);
+    c.client.nominate_merchant(&plan_id, &nominee);
+
+    c.client.cancel_merchant_nomination(&plan_id);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, c.merchant);
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::MerchantNominationCancelled {
+            plan_id,
+            nominee: nominee.clone(),
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+
+    sign_as(&c, &nominee, "accept_merchant", (plan_id,).into_val(&env));
+    assert_eq!(
+        c.client.try_accept_merchant(&plan_id),
+        Err(Ok(Error::NoPendingMerchant))
+    );
+    env.mock_all_auths();
+    assert_eq!(
+        c.client.try_cancel_merchant_nomination(&plan_id),
+        Err(Ok(Error::NoPendingMerchant))
+    );
+    assert_eq!(c.client.get_plan(&plan_id).merchant, c.merchant);
+}
+
+#[test]
+fn plan_transfer_calls_signed_by_the_wrong_account_fail_and_change_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let nominee = Address::generate(&env);
+    let outsider = Address::generate(&env);
+
+    // Only the current merchant can nominate, even when the outsider names
+    // themselves.
+    sign_as(
+        &c,
+        &outsider,
+        "nominate_merchant",
+        (plan_id, outsider.clone()).into_val(&env),
+    );
+    assert!(c.client.try_nominate_merchant(&plan_id, &outsider).is_err());
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+
+    env.mock_all_auths();
+    c.client.nominate_merchant(&plan_id, &nominee);
+
+    // Neither an outsider nor the nominee can withdraw the nomination.
+    for signer in [&outsider, &nominee] {
+        sign_as(
+            &c,
+            signer,
+            "cancel_merchant_nomination",
+            (plan_id,).into_val(&env),
+        );
+        assert!(c.client.try_cancel_merchant_nomination(&plan_id).is_err());
+        assert_eq!(
+            c.client.get_pending_merchant(&plan_id),
+            Some(nominee.clone())
+        );
+    }
+
+    // Neither the merchant nor an outsider can accept for the nominee.
+    for signer in [&c.merchant, &outsider] {
+        sign_as(&c, signer, "accept_merchant", (plan_id,).into_val(&env));
+        assert!(c.client.try_accept_merchant(&plan_id).is_err());
+        assert_eq!(c.client.get_plan(&plan_id).merchant, c.merchant);
+    }
+}
+
+#[test]
+fn the_previous_merchant_loses_control_and_the_new_one_gains_it() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let new_merchant = Address::generate(&env);
+    transfer_plan(&c, plan_id, &new_merchant);
+
+    sign_as(
+        &c,
+        &c.merchant,
+        "set_trial_period",
+        (plan_id, TRIAL).into_val(&env),
+    );
+    assert!(c.client.try_set_trial_period(&plan_id, &TRIAL).is_err());
+    sign_as(
+        &c,
+        &c.merchant,
+        "nominate_merchant",
+        (plan_id, c.merchant.clone()).into_val(&env),
+    );
+    assert!(c
+        .client
+        .try_nominate_merchant(&plan_id, &c.merchant)
+        .is_err());
+    sign_as(
+        &c,
+        &c.merchant,
+        "deactivate_plan",
+        (plan_id,).into_val(&env),
+    );
+    assert!(c.client.try_deactivate_plan(&plan_id).is_err());
+    assert!(c.client.get_plan(&plan_id).active);
+
+    // The new merchant can manage the plan, including handing it back.
+    env.mock_all_auths();
+    c.client.set_max_subscribers(&plan_id, &Some(3));
+    let auths = env.auths();
+    assert_eq!(auths[0].0, new_merchant);
+    transfer_plan(&c, plan_id, &c.merchant);
+    assert_eq!(c.client.get_plan(&plan_id).merchant, c.merchant);
+    c.client.deactivate_plan(&plan_id);
+    let auths = env.auths();
+    assert_eq!(auths[0].0, c.merchant);
+}
+
+#[test]
+fn plan_transfer_rejects_unknown_plans_self_nomination_and_missing_nominations() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let nominee = Address::generate(&env);
+
+    assert_eq!(
+        c.client.try_nominate_merchant(&99, &nominee),
+        Err(Ok(Error::PlanNotFound))
+    );
+    assert_eq!(
+        c.client.try_accept_merchant(&99),
+        Err(Ok(Error::PlanNotFound))
+    );
+    assert_eq!(
+        c.client.try_cancel_merchant_nomination(&99),
+        Err(Ok(Error::PlanNotFound))
+    );
+    assert_eq!(c.client.get_pending_merchant(&99), None);
+
+    assert_eq!(
+        c.client.try_nominate_merchant(&plan_id, &c.merchant),
+        Err(Ok(Error::NomineeIsMerchant))
+    );
+    assert_eq!(
+        c.client.try_accept_merchant(&plan_id),
+        Err(Ok(Error::NoPendingMerchant))
+    );
+    assert_eq!(
+        c.client.try_cancel_merchant_nomination(&plan_id),
+        Err(Ok(Error::NoPendingMerchant))
+    );
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+}
+
+#[test]
+fn deactivated_plans_cannot_be_transferred_but_a_stale_nomination_can_be_withdrawn() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let nominee = Address::generate(&env);
+    c.client.nominate_merchant(&plan_id, &nominee);
+    c.client.deactivate_plan(&plan_id);
+
+    assert_eq!(
+        c.client.try_accept_merchant(&plan_id),
+        Err(Ok(Error::PlanInactive))
+    );
+    assert_eq!(
+        c.client.try_nominate_merchant(&plan_id, &nominee),
+        Err(Ok(Error::PlanInactive))
+    );
+    assert_eq!(c.client.get_plan(&plan_id).merchant, c.merchant);
+
+    c.client.cancel_merchant_nomination(&plan_id);
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+}
+
+#[test]
+fn pause_blocks_nominating_and_accepting_but_not_withdrawing_a_nomination() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (plan_id, _) = pausable_with_subscription(&c);
+    let nominee = Address::generate(&env);
+    c.client.nominate_merchant(&plan_id, &nominee);
+
+    c.client.pause();
+    assert_eq!(
+        c.client.try_accept_merchant(&plan_id),
+        Err(Ok(Error::ContractPaused))
+    );
+    assert_eq!(
+        c.client
+            .try_nominate_merchant(&plan_id, &Address::generate(&env)),
+        Err(Ok(Error::ContractPaused))
+    );
+    assert_eq!(c.client.get_plan(&plan_id).merchant, c.merchant);
+    // The pending nomination is still readable during the pause.
+    assert_eq!(
+        c.client.get_pending_merchant(&plan_id),
+        Some(nominee.clone())
+    );
+
+    // Withdrawing only removes a pending change, so it stays open.
+    c.client.cancel_merchant_nomination(&plan_id);
+    assert_eq!(c.client.get_pending_merchant(&plan_id), None);
+
+    c.client.unpause();
+    transfer_plan(&c, plan_id, &nominee);
+    assert_eq!(c.client.get_plan(&plan_id).merchant, nominee);
+}
+
+#[test]
+fn plan_transfer_keeps_the_order_of_both_merchants_plan_indexes() {
+    let env = Env::default();
+    let c = setup(&env);
+    let new_merchant = Address::generate(&env);
+    let p1 = new_plan(&c);
+    let p2 = new_plan(&c);
+    let p3 = new_plan(&c);
+    let own = c
+        .client
+        .create_plan(&new_merchant, &c.token.address, &PRICE, &PERIOD);
+
+    transfer_plan(&c, p2, &new_merchant);
+
+    let mut old_index = Vec::new(&env);
+    old_index.push_back(p1);
+    old_index.push_back(p3);
+    assert_eq!(c.client.list_plans(&c.merchant, &0, &10), old_index);
+
+    // Received plans are appended after the merchant's own, in the order
+    // they were accepted.
+    let mut new_index = Vec::new(&env);
+    new_index.push_back(own);
+    new_index.push_back(p2);
+    assert_eq!(c.client.list_plans(&new_merchant, &0, &10), new_index);
+    assert_eq!(c.client.plan_count(), 4);
+}
+
+#[test]
+fn a_pending_nomination_ttl_is_extended_when_read() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+    let plan_id = new_plan(&c);
+    let nominee = Address::generate(&env);
+    c.client.nominate_merchant(&plan_id, &nominee);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl = || {
+        env.as_contract(&c.contract_id, || {
+            env.storage()
+                .persistent()
+                .get_ttl(&DataKey::PendingMerchant(plan_id))
+        })
+    };
+    assert_eq!(ttl(), 30 * day_in_ledgers);
+
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    assert_eq!(c.client.get_pending_merchant(&plan_id), Some(nominee));
+    assert_eq!(ttl(), 30 * day_in_ledgers);
 }
 
 // ------------------------------------------------------------- re-entrancy

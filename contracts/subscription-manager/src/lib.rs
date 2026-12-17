@@ -100,7 +100,8 @@ impl SubscriptionManager {
         Ok(())
     }
 
-    /// Pause `create_plan`, `subscribe`, and `charge`. Subscribers can still `cancel`.
+    /// Pause `create_plan`, `subscribe`, `charge`, `nominate_merchant` and
+    /// `accept_merchant`. Subscribers can still `cancel` and `cancel_many`.
     /// Requires the admin's authorization.
     pub fn pause(env: Env) -> Result<(), Error> {
         let admin = storage::get_admin(&env).ok_or(Error::AdminNotInitialized)?;
@@ -262,6 +263,87 @@ impl SubscriptionManager {
         events::TrialPeriodSet {
             plan_id,
             trial_period,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Start a two-step transfer of a plan to `new_merchant` (see
+    /// `docs/adr/0009-two-step-plan-transfer.md`). Requires the current
+    /// merchant's authorization and an active plan. A new nomination replaces
+    /// any pending one, so only the latest nominee can accept. Nothing about
+    /// the plan changes until the nominee calls `accept_merchant`. Blocked
+    /// while paused.
+    pub fn nominate_merchant(env: Env, plan_id: u64, new_merchant: Address) -> Result<(), Error> {
+        if storage::is_paused(&env) {
+            return Err(Error::ContractPaused);
+        }
+        let plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        plan.merchant.require_auth();
+        if !plan.active {
+            return Err(Error::PlanInactive);
+        }
+        if new_merchant == plan.merchant {
+            return Err(Error::NomineeIsMerchant);
+        }
+
+        storage::extend_instance(&env);
+        storage::set_pending_merchant(&env, plan_id, &new_merchant);
+        events::MerchantNominated {
+            plan_id,
+            merchant: plan.merchant,
+            nominee: new_merchant,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Withdraw a pending plan transfer. Requires the current merchant's
+    /// authorization. Allowed while paused and on deactivated plans, because
+    /// it only removes a pending change.
+    pub fn cancel_merchant_nomination(env: Env, plan_id: u64) -> Result<(), Error> {
+        let plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        plan.merchant.require_auth();
+        let nominee =
+            storage::get_pending_merchant(&env, plan_id).ok_or(Error::NoPendingMerchant)?;
+
+        storage::extend_instance(&env);
+        storage::clear_pending_merchant(&env, plan_id);
+        events::MerchantNominationCancelled { plan_id, nominee }.publish(&env);
+        Ok(())
+    }
+
+    /// Complete a plan transfer. Requires the nominee's authorization.
+    ///
+    /// The nominee becomes the plan's merchant: every later `charge` and new
+    /// subscription pays them, and only they can manage the plan. The plan's
+    /// token, amount, period, trial and cap are unchanged, and existing
+    /// subscriptions keep their schedule. The plan moves from the previous
+    /// merchant's `list_plans` index to the end of the new merchant's.
+    /// Blocked while paused.
+    pub fn accept_merchant(env: Env, plan_id: u64) -> Result<(), Error> {
+        if storage::is_paused(&env) {
+            return Err(Error::ContractPaused);
+        }
+        let mut plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        let nominee =
+            storage::get_pending_merchant(&env, plan_id).ok_or(Error::NoPendingMerchant)?;
+        nominee.require_auth();
+        if !plan.active {
+            return Err(Error::PlanInactive);
+        }
+
+        storage::extend_instance(&env);
+        let previous = plan.merchant;
+        plan.merchant = nominee.clone();
+        storage::set_plan(&env, plan_id, &plan);
+        storage::remove_plan_of(&env, &previous, plan_id);
+        storage::add_plan_of(&env, &nominee, plan_id);
+        storage::clear_pending_merchant(&env, plan_id);
+        events::PlanTransferred {
+            plan_id,
+            from: previous,
+            to: nominee,
         }
         .publish(&env);
         Ok(())
@@ -563,6 +645,12 @@ impl SubscriptionManager {
 
     pub fn get_pending_admin(env: Env) -> Option<Address> {
         storage::get_pending_admin(&env)
+    }
+
+    /// The account nominated to take over a plan, or `None` when no transfer
+    /// is pending or the plan does not exist.
+    pub fn get_pending_merchant(env: Env, plan_id: u64) -> Option<Address> {
+        storage::get_pending_merchant(&env, plan_id)
     }
 
     pub fn is_paused(env: Env) -> bool {

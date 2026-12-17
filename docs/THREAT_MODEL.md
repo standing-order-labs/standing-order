@@ -6,13 +6,13 @@
 
 - **Subscriber funds.** They stay in the subscriber's own account. The contract never holds a token balance.
 - **Merchant revenue.** The expected payment for each period, paid directly to the merchant.
-- **Contract state.** Plans, subscriptions, the admin address, the pause flag and the token allow-list.
+- **Contract state.** Plans (including who each plan pays), pending plan transfers, subscriptions, the admin address, the pause flag and the token allow-list.
 
 ## Actors and trust
 
 | Actor      | Trusted to                                                          | Not trusted to                                   |
 | ---------- | ------------------------------------------------------------------- | ------------------------------------------------ |
-| Merchant   | Create plans that describe what they sell                           | Charge more, or more often, than the plan allows |
+| Merchant   | Create plans that describe what they sell, and hand a plan to a new merchant with that merchant's agreement | Charge more, or more often, than the plan allows |
 | Subscriber | Sign for their own subscribe and cancel calls (including `cancel_many`) | Nothing else is assumed                      |
 | Keeper     | Nothing. `charge` is permissionless and a keeper holds no privilege | Choose destination, amount or timing             |
 | Admin      | Pause the contract and choose which tokens plans may use            | Move subscriber funds or edit plans and subscriptions |
@@ -22,7 +22,7 @@
 
 The admin surface is deliberately small: `init_admin`, `nominate_admin` and `accept_admin` (two-step transfer), `pause` and `unpause`, `allow_token` and `disallow_token`.
 
-- `pause` blocks `create_plan`, `subscribe` and `charge`. `cancel` is never paused, so subscribers can always stop future charges.
+- `pause` blocks `create_plan`, `subscribe`, `charge`, `nominate_merchant` and `accept_merchant`. `cancel`, `cancel_many` and `cancel_merchant_nomination` are never paused, so subscribers can always stop future charges and merchants can always withdraw a pending transfer.
 - `allow_token` and `disallow_token` change which tokens **new** plans may use.
 - No admin function moves funds or modifies an existing plan or subscription.
 
@@ -41,6 +41,10 @@ The admin surface is deliberately small: `init_admin`, `nominate_admin` and `acc
 | 9 | Arithmetic overflow in schedule math | Checked arithmetic, release profile with `overflow-checks = true`, property tests, and plan periods capped at `MAX_PERIOD_SECS` (ten years) | Mitigated, tested |
 | 10 | Keeper griefing or spam | A failed `charge` reverts cleanly; keepers have no privileges | Mitigated |
 | 11 | Timestamp manipulation | Uses the ledger timestamp; the minimum period is one hour | Accepted |
+| 12 | Plan pushed to the wrong account (typo, or an address nobody controls) | Plan transfer is two-step: the nominee must sign `accept_merchant`. A pending nomination can be replaced or withdrawn by the merchant ([ADR 0009](adr/0009-two-step-plan-transfer.md)) | Mitigated, tested |
+| 13 | Stolen merchant key redirects future revenue through a plan transfer | New since plan transfers: the holder of a merchant key can nominate and accept an account they control. Subscriber exposure does not grow (terms and allowance are unchanged), every step emits an event merchants can alert on, and the pause blocks nominating and accepting during an incident. Merchants should use a multisig or similarly protected key | **Accepted**, documented in ADR 0009 |
+| 14 | Subscribers pay a merchant they did not choose | A transfer cannot change token, amount or period; `get_plan` and `PlanTransferred` show the current payee; `cancel` and `cancel_many` always work, including while paused. Wallets should surface transfers to subscribers | Documented, client side |
+| 15 | Outsider transfers or blocks someone else's plan | Only the plan's merchant can nominate or withdraw; only the nominee can accept; every call is checked by host authorization | Mitigated, tested |
 | 16 | Partial batch cancel leaves a subscriber half-cancelled | `cancel_many` checks every id (owner, status, duplicates) before writing anything and is bounded to 25 ids | Mitigated, tested |
 
 ## Known limitations
@@ -49,6 +53,7 @@ The admin surface is deliberately small: `init_admin`, `nominate_admin` and `acc
 - Initialization front-running (item 6) is open.
 - Behavior for existing plans after `disallow_token` is described in the contract documentation; reviewers should check it against the code.
 - Duplicate active subscriptions to the same plan are rejected (fixed in #54 after v0.2.0); the behavior is covered by tests.
+- Plan transfers take effect as soon as the nominee accepts; there is no time lock between acceptance and the first payment to the new merchant (item 13, ADR 0009).
 
 ## Out of scope
 
