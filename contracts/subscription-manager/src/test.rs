@@ -1904,6 +1904,15 @@ fn read_only_functions_keep_working_while_paused() {
     assert!(c.client.is_due(&not_due_sub));
 }
 
+#[test]
+fn version_is_pinned_to_release() {
+    let env = Env::default();
+    let c = setup(&env);
+
+    // Update this assertion together with the release steps in docs/RELEASING.md.
+    assert_eq!(c.client.version(), 2);
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]
