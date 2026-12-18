@@ -3,12 +3,13 @@
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Env, Event, IntoVal, Val, Vec,
+    vec, Address, Env, Event, IntoVal, Val, Vec,
 };
 
 use crate::{
-    events, ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient,
-    SubscriptionStatus, MAX_CANCEL_MANY, MAX_CHARGE_MANY, MAX_PERIOD_SECS, MIN_PERIOD_SECS,
+    events, ChargeManyResult, Error, Plan, Subscription, SubscriptionManager,
+    SubscriptionManagerClient, SubscriptionStatus, MAX_CANCEL_MANY, MAX_CHARGE_MANY,
+    MAX_PERIOD_SECS, MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
@@ -455,6 +456,8 @@ fn charge_fails_without_allowance_and_leaves_state_untouched() {
     assert_eq!(sub.charges, 1);
     assert_eq!(sub.next_charge, START + PERIOD);
     assert_eq!(c.token.balance(&lazy), PRICE);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    assert_eq!(c.token.allowance(&lazy, &c.contract_id), 0);
 }
 
 #[test]
@@ -568,6 +571,152 @@ fn charge_blocked_after_plan_deactivated() {
 
     assert!(!c.client.is_due(&sub_id));
     assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PlanInactive)));
+}
+
+// ---------------------------------------------------- allowance and balance
+
+/// A fresh subscriber holding `balance` tokens who has approved the contract
+/// for exactly `allowance`.
+fn subscriber_with(c: &Ctx, balance: i128, allowance: i128) -> Address {
+    let who = Address::generate(c.env);
+    c.token_admin.mint(&who, &balance);
+    c.token
+        .approve(&who, &c.contract_id, &allowance, &APPROVE_UNTIL);
+    who
+}
+
+/// Everything a failed charge must leave alone.
+#[derive(Debug, PartialEq)]
+struct ChargeState {
+    sub: Subscription,
+    allowance: i128,
+    subscriber_balance: i128,
+    merchant_balance: i128,
+    contract_balance: i128,
+}
+
+fn charge_state(c: &Ctx, sub_id: u64) -> ChargeState {
+    let sub = c.client.get_subscription(&sub_id);
+    ChargeState {
+        allowance: c.token.allowance(&sub.subscriber, &c.contract_id),
+        subscriber_balance: c.token.balance(&sub.subscriber),
+        merchant_balance: c.token.balance(&c.merchant),
+        contract_balance: c.token.balance(&c.contract_id),
+        sub,
+    }
+}
+
+#[test]
+fn each_charge_consumes_exactly_the_plan_amount_of_allowance() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let who = subscriber_with(&c, PRICE * 10, PRICE * 2);
+
+    // The first period is paid by a direct transfer, so the allowance is untouched.
+    let sub_id = c.client.subscribe(&who, &plan_id);
+    assert_eq!(c.token.allowance(&who, &c.contract_id), PRICE * 2);
+
+    for period in 1..=2u32 {
+        advance(c.env, PERIOD);
+        let before = charge_state(&c, sub_id);
+        c.client.charge(&sub_id);
+        let after = charge_state(&c, sub_id);
+
+        assert_eq!(after.allowance, before.allowance - PRICE);
+        assert_eq!(after.subscriber_balance, before.subscriber_balance - PRICE);
+        assert_eq!(after.merchant_balance, before.merchant_balance + PRICE);
+        assert_eq!(after.contract_balance, 0);
+        assert_eq!(after.sub.charges, 1 + period);
+    }
+    assert_eq!(c.token.allowance(&who, &c.contract_id), 0);
+}
+
+#[test]
+fn an_allowance_for_two_periods_stops_the_third_charge() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let who = subscriber_with(&c, PRICE * 10, PRICE * 2);
+    let sub_id = c.client.subscribe(&who, &plan_id);
+
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+
+    // The balance could cover many more periods; only the allowance is spent.
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    let before = charge_state(&c, sub_id);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PaymentFailed)));
+    assert_eq!(charge_state(&c, sub_id), before);
+
+    assert_eq!(before.allowance, 0);
+    assert_eq!(before.subscriber_balance, PRICE * 7);
+    assert_eq!(before.merchant_balance, PRICE * 3);
+    assert_eq!(before.sub.charges, 3);
+    assert_eq!(before.sub.next_charge, START + 3 * PERIOD);
+    // Still due, so a keeper can retry once the subscriber approves more.
+    assert!(c.client.is_due(&sub_id));
+
+    // A fresh approval for one more period is consumed exactly as well.
+    c.token
+        .approve(&who, &c.contract_id, &PRICE, &APPROVE_UNTIL);
+    c.client.charge(&sub_id);
+    assert_eq!(c.token.allowance(&who, &c.contract_id), 0);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 4);
+}
+
+#[test]
+fn a_failed_charge_leaves_a_partial_allowance_balances_and_schedule_unchanged() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    // Enough for one pull, one unit short of a second.
+    let who = subscriber_with(&c, PRICE * 10, PRICE * 2 - 1);
+    let sub_id = c.client.subscribe(&who, &plan_id);
+
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+    assert_eq!(c.token.allowance(&who, &c.contract_id), PRICE - 1);
+
+    advance(c.env, PERIOD);
+    let before = charge_state(&c, sub_id);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PaymentFailed)));
+    assert_eq!(charge_state(&c, sub_id), before);
+    assert_eq!(before.allowance, PRICE - 1);
+    assert_eq!(before.sub.charges, 2);
+    assert_eq!(before.sub.next_charge, START + 2 * PERIOD);
+}
+
+#[test]
+fn charge_fails_when_balance_is_below_the_plan_amount_despite_enough_allowance() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    // Pays the first period, then holds one unit less than the plan amount,
+    // with allowance left for ten more periods.
+    let who = subscriber_with(&c, PRICE * 2 - 1, PRICE * 10);
+    let sub_id = c.client.subscribe(&who, &plan_id);
+
+    advance(c.env, PERIOD);
+    let before = charge_state(&c, sub_id);
+    assert_eq!(before.subscriber_balance, PRICE - 1);
+    assert_eq!(before.allowance, PRICE * 10);
+
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PaymentFailed)));
+    assert_eq!(charge_state(&c, sub_id), before);
+    assert_eq!(before.sub.charges, 1);
+    assert_eq!(before.sub.next_charge, START + PERIOD);
+    assert_eq!(before.merchant_balance, PRICE);
+
+    // A balance of exactly the plan amount is enough.
+    c.token_admin.mint(&who, &1);
+    c.client.charge(&sub_id);
+    assert_eq!(c.token.balance(&who), 0);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
 }
 
 // ------------------------------------------------------------- free trials
@@ -1631,6 +1780,110 @@ fn a_deactivated_plan_stays_not_due_and_other_plans_are_unaffected() {
     c.client.charge(&other_sub);
 }
 
+/// What the read-only functions return for the state built in
+/// `read_only_functions_keep_working_while_paused`.
+#[derive(Debug, PartialEq)]
+struct Views {
+    plans: [Plan; 3],
+    subs: [Subscription; 4],
+    plan_count: u64,
+    subscription_count: u64,
+    merchant_plans: Vec<u64>,
+    other_merchant_plans: Vec<u64>,
+    subscriber_subs: Vec<u64>,
+    late_subscriber_subs: Vec<u64>,
+    active_subscribers: u32,
+    admin: Option<Address>,
+    pending_admin: Option<Address>,
+    token_allowed: bool,
+    version: u32,
+}
+
+#[test]
+fn read_only_functions_keep_working_while_paused() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (plan_id, due_sub) = pausable_with_subscription(&c);
+    c.client.nominate_admin(&Address::generate(c.env));
+
+    // A second merchant, a deactivated plan, a cancelled subscription, and a
+    // subscription that is not due yet, so every read has something to show.
+    let other_merchant = Address::generate(c.env);
+    let other_plan = c
+        .client
+        .create_plan(&other_merchant, &c.token.address, &PRICE, &PERIOD);
+    let retired_plan = new_plan(&c);
+    let retired_sub = c.client.subscribe(&c.subscriber, &retired_plan);
+    c.client.deactivate_plan(&retired_plan);
+    let cancelled_sub = c.client.subscribe(&c.subscriber, &other_plan);
+    c.client.cancel(&cancelled_sub);
+    advance(c.env, PERIOD);
+    let late_subscriber = funded_subscriber(&c);
+    let not_due_sub = c.client.subscribe(&late_subscriber, &plan_id);
+    let all_subs = [due_sub, retired_sub, cancelled_sub, not_due_sub];
+
+    let views = || Views {
+        plans: [plan_id, other_plan, retired_plan].map(|id| c.client.get_plan(&id)),
+        subs: all_subs.map(|id| c.client.get_subscription(&id)),
+        plan_count: c.client.plan_count(),
+        subscription_count: c.client.subscription_count(),
+        merchant_plans: c.client.list_plans(&c.merchant, &0, &10),
+        other_merchant_plans: c.client.list_plans(&other_merchant, &0, &10),
+        subscriber_subs: c.client.list_subscriptions(&c.subscriber, &0, &10),
+        late_subscriber_subs: c.client.list_subscriptions(&late_subscriber, &0, &10),
+        active_subscribers: c.client.active_subscriber_count(&plan_id),
+        admin: c.client.get_admin(),
+        pending_admin: c.client.get_pending_admin(),
+        token_allowed: c.client.is_token_allowed(&c.token.address),
+        version: c.client.version(),
+    };
+    let before = views();
+    assert!(!c.client.is_paused());
+    assert!(c.client.is_due(&due_sub));
+    assert_eq!(before.plan_count, 3);
+    assert_eq!(before.subscription_count, 4);
+    assert_eq!(before.merchant_plans, vec![&env, plan_id, retired_plan]);
+    assert_eq!(
+        before.subscriber_subs,
+        vec![&env, due_sub, retired_sub, cancelled_sub]
+    );
+
+    c.client.pause();
+    assert!(c.client.is_paused());
+    assert_eq!(views(), before);
+    // Pages and unknown ids behave as they do when not paused.
+    assert_eq!(
+        c.client.list_plans(&c.merchant, &1, &1),
+        vec![&env, retired_plan]
+    );
+    assert_eq!(
+        c.client.list_subscriptions(&c.subscriber, &1, &2),
+        vec![&env, retired_sub, cancelled_sub]
+    );
+    assert_eq!(c.client.try_get_plan(&99), Err(Ok(Error::PlanNotFound)));
+    assert_eq!(
+        c.client.try_get_subscription(&99),
+        Err(Ok(Error::SubscriptionNotFound))
+    );
+
+    // Nothing is due while paused, even once every active subscription is
+    // past its next charge.
+    for id in all_subs {
+        assert!(!c.client.is_due(&id));
+    }
+    advance(c.env, PERIOD);
+    for id in all_subs {
+        assert!(!c.client.is_due(&id));
+    }
+    assert_eq!(views(), before);
+
+    c.client.unpause();
+    assert!(!c.client.is_paused());
+    assert_eq!(views(), before);
+    assert!(c.client.is_due(&due_sub));
+    assert!(c.client.is_due(&not_due_sub));
+}
+
 // ------------------------------------------------------------------ ttl bump
 
 #[test]
@@ -1900,6 +2153,58 @@ fn list_plans_paginates_partial_and_out_of_range_pages() {
     let other_page = c.client.list_plans(&other_merchant, &0, &10);
     assert_eq!(other_page.len(), 1);
     assert_eq!(other_page.get(0), Some(other_plan));
+}
+
+#[test]
+fn list_plans_keeps_interleaved_merchants_separate_and_in_creation_order() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let alice = c.merchant.clone();
+    let bob = Address::generate(c.env);
+    let carol = Address::generate(c.env);
+    let plan_for = |merchant: &Address| {
+        c.client
+            .create_plan(merchant, &c.token.address, &PRICE, &PERIOD)
+    };
+
+    // An irregular interleaving: A B B A B A A.
+    let a1 = plan_for(&alice);
+    let b1 = plan_for(&bob);
+    let b2 = plan_for(&bob);
+    let a2 = plan_for(&alice);
+    let b3 = plan_for(&bob);
+    let a3 = plan_for(&alice);
+    let a4 = plan_for(&alice);
+
+    let alice_plans = vec![&env, a1, a2, a3, a4];
+    let bob_plans = vec![&env, b1, b2, b3];
+    assert_eq!(c.client.list_plans(&alice, &0, &u32::MAX), alice_plans);
+    assert_eq!(c.client.list_plans(&bob, &0, &u32::MAX), bob_plans);
+
+    // Each listed plan belongs to the merchant it is listed for, and ids are
+    // strictly increasing, which is creation order.
+    for (merchant, ids) in [(&alice, &alice_plans), (&bob, &bob_plans)] {
+        let mut previous = 0;
+        for id in ids.iter() {
+            assert_eq!(c.client.get_plan(&id).merchant, *merchant);
+            assert!(id > previous);
+            previous = id;
+        }
+    }
+    // Between them the two lists hold every plan once.
+    assert_eq!(
+        u64::from(alice_plans.len() + bob_plans.len()),
+        c.client.plan_count()
+    );
+
+    // Pages from one merchant never pick up the other's plans.
+    assert_eq!(c.client.list_plans(&alice, &1, &2), vec![&env, a2, a3]);
+    assert_eq!(c.client.list_plans(&bob, &2, &5), vec![&env, b3]);
+
+    // A merchant with no plans gets an empty list at any offset.
+    assert!(c.client.list_plans(&carol, &0, &u32::MAX).is_empty());
+    assert!(c.client.list_plans(&carol, &1, &10).is_empty());
 }
 
 #[test]
