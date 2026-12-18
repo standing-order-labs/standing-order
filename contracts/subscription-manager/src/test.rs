@@ -162,35 +162,58 @@ fn create_plan_accepts_min_period() {
 }
 
 #[test]
-fn create_plan_accepts_max_period_and_subscribe_handles_schedule_bounds() {
+fn max_period_is_ten_365_day_years() {
+    // Clients validate periods before sending them, so this value is part of
+    // the interface.
+    assert_eq!(MAX_PERIOD_SECS, 315_360_000);
+}
+
+#[test]
+fn create_plan_accepts_the_longest_period_and_charges_on_it() {
     let env = Env::default();
     let c = setup(&env);
     allow_test_token(&c);
     let plan_id = c
         .client
-        .create_plan(&c.merchant, &c.token.address, &PRICE, &u64::MAX);
+        .create_plan(&c.merchant, &c.token.address, &PRICE, &MAX_PERIOD_SECS);
+    assert_eq!(c.client.get_plan(&plan_id).period, MAX_PERIOD_SECS);
 
-    let plan = c.client.get_plan(&plan_id);
-    assert_eq!(plan.period, u64::MAX);
-    assert!(plan.active);
-
-    // At a non-zero timestamp, `now + u64::MAX` overflows; `subscribe` rejects
-    // it cleanly with `ScheduleOverflow` instead of panicking or moving funds.
-    assert_eq!(
-        c.client.try_subscribe(&c.subscriber, &plan_id),
-        Err(Ok(Error::ScheduleOverflow))
-    );
-    assert_eq!(c.client.subscription_count(), 0);
-    assert_eq!(c.token.balance(&c.merchant), 0);
-
-    // At timestamp 0, `0 + u64::MAX` fits and stores `next_charge == u64::MAX`.
-    env.ledger().set_timestamp(0);
     let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).next_charge,
+        START + MAX_PERIOD_SECS
+    );
+
+    advance(c.env, MAX_PERIOD_SECS - 1);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::NotDue)));
+    advance(c.env, 1);
+    c.client.charge(&sub_id);
     let sub = c.client.get_subscription(&sub_id);
-    assert_eq!(sub.plan_id, plan_id);
-    assert_eq!(sub.charges, 1);
-    assert_eq!(sub.next_charge, u64::MAX);
-    assert_eq!(sub.status, SubscriptionStatus::Active);
+    assert_eq!(sub.charges, 2);
+    assert_eq!(sub.next_charge, START + 2 * MAX_PERIOD_SECS);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+}
+
+#[test]
+fn create_plan_rejects_a_period_one_second_over_the_maximum() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let res = c.client.try_create_plan(
+        &c.merchant,
+        &c.token.address,
+        &PRICE,
+        &(MAX_PERIOD_SECS + 1),
+    );
+    assert_eq!(res, Err(Ok(Error::InvalidPeriod)));
+    assert_eq!(c.client.plan_count(), 0);
+    assert!(c.client.list_plans(&c.merchant, &0, &10).is_empty());
+
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &c.token.address, &PRICE, &u64::MAX),
+        Err(Ok(Error::InvalidPeriod))
+    );
 }
 
 #[test]
