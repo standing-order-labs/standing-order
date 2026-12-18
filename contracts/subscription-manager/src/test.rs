@@ -2065,6 +2065,44 @@ fn list_subscriptions_paginates_partial_and_out_of_range_pages() {
 }
 
 #[test]
+fn subscription_list_keeps_order_after_cancel_and_resubscribe() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let first = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.cancel(&first);
+    let second = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.cancel(&second);
+    let third = c.client.subscribe(&c.subscriber, &plan_id);
+    let expected = vec![&env, first, second, third];
+
+    assert_eq!(
+        c.client.get_subscription(&first).status,
+        SubscriptionStatus::Cancelled
+    );
+    assert_eq!(
+        c.client.get_subscription(&second).status,
+        SubscriptionStatus::Cancelled
+    );
+    assert_eq!(
+        c.client.get_subscription(&third).status,
+        SubscriptionStatus::Active
+    );
+    assert_eq!(
+        c.client.list_subscriptions(&c.subscriber, &0, &10),
+        expected
+    );
+
+    for limit in 1..=4 {
+        let seen = walk(&env, limit, |start, limit| {
+            c.client.list_subscriptions(&c.subscriber, &start, &limit)
+        });
+        assert_eq!(seen, expected, "page size {limit}");
+    }
+}
+
+#[test]
 fn subscriptions_of_index_survives_ttl_extension() {
     use crate::types::DataKey;
     use soroban_sdk::testutils::storage::Persistent as _;
