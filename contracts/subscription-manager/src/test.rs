@@ -2404,6 +2404,46 @@ fn list_limits_are_not_capped() {
 // ---------------------------------------------------------- token allow-list
 
 #[test]
+fn allow_list_events_include_token_address_and_failed_calls_emit_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    c.client.init_admin(&Address::generate(&env));
+    let token = c.token.address.clone();
+
+    c.client.allow_token(&token);
+    let allowed = emitted(
+        &c,
+        &events::TokenAllowed {
+            token: token.clone(),
+        },
+    );
+    assert_eq!(manager_events(&c), vec![&env, allowed.clone()]);
+
+    let before_failed_allow = manager_events(&c);
+    assert_eq!(
+        c.client.try_allow_token(&token),
+        Err(Ok(Error::TokenAlreadyAllowed))
+    );
+    assert_eq!(manager_events(&c), before_failed_allow);
+
+    c.client.disallow_token(&token);
+    let disallowed = emitted(
+        &c,
+        &events::TokenDisallowed {
+            token: token.clone(),
+        },
+    );
+    assert_eq!(manager_events(&c), vec![&env, allowed, disallowed.clone()]);
+
+    let before_failed_disallow = manager_events(&c);
+    assert_eq!(
+        c.client.try_disallow_token(&token),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert_eq!(manager_events(&c), before_failed_disallow);
+}
+
+#[test]
 fn create_plan_rejects_tokens_not_on_the_allow_list() {
     let env = Env::default();
     let c = setup(&env);
