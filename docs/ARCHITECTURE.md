@@ -40,6 +40,15 @@ stateDiagram-v2
 
 A plan may be deactivated by its merchant at any time. A deactivated plan accepts no new subscribers and none of its subscriptions can be charged; subscriptions remain `Active` in storage.
 
+`get_subscription_status(sub_id)` is a read-only, computed view and does not change the stored `Subscription.status`:
+
+- `Cancelled` means the subscription has been cancelled.
+- `Paused` means the contract is paused or the subscription's plan is inactive.
+- `Due` means the plan is active, the contract is not paused, and the ledger timestamp has reached `next_charge`.
+- `Active` means the subscription is active but not yet due.
+- An unknown subscription id returns `SubscriptionNotFound`.
+- If the linked plan record is unavailable, the view returns `PlanNotFound`.
+
 An active plan can also be handed to a new merchant through a two-step transfer (see [Plan ownership transfer](#plan-ownership-transfer)).
 
 ## Subscriber cap
@@ -216,6 +225,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
 | `get_plan` | none (read-only) | Returns `PlanNotFound` for an unknown id |
 | `get_subscription` | none (read-only) | Returns `SubscriptionNotFound` for an unknown id |
+| `get_subscription_status` | none (read-only) | Returns `Active`, `Due`, `Cancelled` or `Paused`; does not change stored state; errors if the subscription or its plan is unavailable |
 | `plan_count` | none (read-only) | Returns the last issued plan id / number of plans created |
 | `subscription_count` | none (read-only) | Returns the last issued subscription id / number of subscriptions created |
 | `active_subscriber_count` | none (read-only) | Returns the number of `Active` subscriptions on a plan; never counts cancelled ones; `0` for unknown plans |
