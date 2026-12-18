@@ -10,6 +10,10 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Two-step transfer of plan ownership: `nominate_merchant`, `cancel_merchant_nomination`, `accept_merchant` and `get_pending_merchant`, with `MerchantNominated`, `MerchantNominationCancelled` and `PlanTransferred` events and errors `NoPendingMerchant` (23) and `NomineeIsMerchant` (24). Existing subscriptions keep their terms and later charges pay the new merchant. Design in ADR 0009 (`#148`).
 - Tests and documentation for `active_subscriber_count`: it counts only active subscriptions, falls on every cancel, and reuses the subscriber-cap counter (`#150`).
 - Tests for keeper state persistence: a missing file starts fresh, a corrupt file fails with an error naming the path, and save/load round trips (`#70`).
+- Tests that each charge consumes exactly the plan amount of allowance, that an allowance for two periods stops the third charge with `PaymentFailed`, and that a failed charge leaves allowance, balances and the schedule unchanged (`#136`).
+- A test that a charge fails with `PaymentFailed` when the subscriber has enough allowance but a balance below the plan amount, leaving the subscription and the merchant balance unchanged (`#137`).
+- A test that `list_plans` keeps merchants with interleaved plan creation separate, in creation order, and returns an empty list for a merchant with no plans (`#143`).
+- A test that the read-only functions keep returning correct data while the contract is paused, and that `is_due` is false for every subscription until unpause (`#134`).
 
 ### Changed
 
