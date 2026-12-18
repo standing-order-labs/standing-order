@@ -3,18 +3,13 @@
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    vec, Address, Env, IntoVal, Val, Vec,
+    vec, Address, Env, Event, IntoVal, Val, Vec,
 };
 
 use crate::{
-    ChargeManyResult, Error, Plan, Subscription, SubscriptionManager, SubscriptionManagerClient,
-    SubscriptionStatus, MAX_CHARGE_MANY, MIN_PERIOD_SECS,
-    Address, Env, Event, IntoVal, Val, Vec,
-};
-
-use crate::{
-    events, ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient,
-    SubscriptionStatus, MAX_CANCEL_MANY, MAX_CHARGE_MANY, MAX_PERIOD_SECS, MIN_PERIOD_SECS,
+    events, ChargeManyResult, Error, Plan, Subscription, SubscriptionManager,
+    SubscriptionManagerClient, SubscriptionStatus, MAX_CANCEL_MANY, MAX_CHARGE_MANY,
+    MAX_PERIOD_SECS, MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
