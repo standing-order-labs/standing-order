@@ -8,7 +8,7 @@ use soroban_sdk::{
 
 use crate::{
     events, ChargeManyResult, Error, SubscriptionManager, SubscriptionManagerClient,
-    SubscriptionStatus, MAX_CANCEL_MANY, MAX_CHARGE_MANY, MAX_PERIOD_SECS, MIN_PERIOD_SECS,
+    SubscriptionStatus, MAX_CANCEL_MANY, MAX_CHARGE_MANY, MIN_PERIOD_SECS,
 };
 
 const START: u64 = 1_700_000_000;
