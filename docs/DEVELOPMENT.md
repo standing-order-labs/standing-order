@@ -44,6 +44,13 @@ cp apps/keeper/.env.example apps/keeper/.env   # then fill in the values
 
 See `apps/keeper/README.md` for running it. Never commit `.env`.
 
+Lint and format the keeper from the repository root, or with `-w apps/keeper`:
+
+```bash
+npm run lint
+npm run format:check
+```
+
 ## Where things live
 
 | Path | What it holds |

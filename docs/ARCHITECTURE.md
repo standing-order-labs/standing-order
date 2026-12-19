@@ -76,6 +76,8 @@ subscriber to subscribe to that plan again.
 
 ## Payment flow
 
+See [FLOWS.md](FLOWS.md) for sequence diagrams of subscribe, charge, cancel and pause/resume.
+
 1. `subscribe` calls `token.transfer(subscriber, merchant, amount)` under the subscriber's authorization. If the plan has a free trial, `subscribe` moves no funds and the first payment is pulled by `charge` when the trial ends.
 2. Clients can instead call `subscribe_with_approval(subscriber, plan_id, allowance, live_until_ledger)`. Under that one subscriber authorization tree, the contract invokes `token.approve(subscriber, contract, allowance, live_until_ledger)` and then completes the subscription.
 3. `allowance` is the total future amount the contract may pull through `charge`, in the token's smallest unit. It does not include the immediately paid first period and must be deliberately bounded; clients must not use an unlimited approval. `live_until_ledger` is an absolute ledger sequence chosen to cover the intended charge window.

@@ -14,12 +14,17 @@
     "start": "node --env-file=.env dist/index.js",
     "once": "node --env-file=.env dist/index.js --once",
     "dev": "tsx --env-file=.env src/index.ts",
-    "test": "node --test --import tsx src/*.test.ts"
+    "test": "node --test --import tsx src/*.test.ts",
+    "lint": "eslint src",
+    "format:check": "prettier --check src"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "typescript-eslint": "^8.19.0"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.4.0"
