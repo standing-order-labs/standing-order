@@ -13,6 +13,7 @@
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |
 | [RELEASING.md](RELEASING.md) | Release process |
 | [VERIFYING_DEPLOYMENTS.md](VERIFYING_DEPLOYMENTS.md) | Checking a deployed contract against a release |
+| [MAINNET_READINESS.md](MAINNET_READINESS.md) | What must be true before mainnet |
 | [ROADMAP.md](ROADMAP.md) | Planned work |
 | [deployments/testnet.md](deployments/testnet.md) | Testnet contract IDs and setup |
 | [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md) | What reviewers check in pull requests |
