@@ -3,6 +3,7 @@
 | Document | What it covers |
 | -------- | -------------- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
+| [FLOWS.md](FLOWS.md) | Sequence diagrams for subscribing, charging, cancelling and pausing |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
 | [adr/](adr/README.md) | Design decisions and their trade-offs |
 | [GLOSSARY.md](GLOSSARY.md) | Project terms |

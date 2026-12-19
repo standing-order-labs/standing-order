@@ -42,6 +42,8 @@ A plan may be deactivated by its merchant at any time. A deactivated plan accept
 
 An active plan can also be handed to a new merchant through a two-step transfer (see [Plan ownership transfer](#plan-ownership-transfer)).
 
+Step-by-step sequence diagrams for subscribing, charging, cancelling and pausing are in [FLOWS.md](FLOWS.md).
+
 ## Subscriber cap
 
 A merchant can limit how many **active** subscriptions a plan accepts with `set_max_subscribers(plan_id, Some(n))` (merchant authorization; the plan must be active). `None` removes the cap.
