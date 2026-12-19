@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { loadConfig } from "./config.js";
+import { DEFAULT_HEALTH_HOST, DEFAULT_HEALTH_PORT, loadConfig } from "./config.js";
 
 const VALID_CONTRACT_ID = "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW";
 const VALID_SECRET = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
@@ -77,5 +77,25 @@ describe("loadConfig", () => {
       () => loadConfig(baseEnv({ KEEPER_SECRET: "" })),
       /Missing required environment variable KEEPER_SECRET/,
     );
+  });
+
+  it("uses documented health endpoint defaults and validates overrides", () => {
+    const defaults = loadConfig(baseEnv());
+    assert.equal(defaults.healthHost, DEFAULT_HEALTH_HOST);
+    assert.equal(defaults.healthPort, DEFAULT_HEALTH_PORT);
+
+    const custom = loadConfig(baseEnv({ HEALTH_HOST: "0.0.0.0", HEALTH_PORT: "9090" }));
+    assert.equal(custom.healthHost, "0.0.0.0");
+    assert.equal(custom.healthPort, 9090);
+
+    const disabled = loadConfig(baseEnv({ HEALTH_PORT: "0" }));
+    assert.equal(disabled.healthPort, 0);
+
+    for (const badPort of ["-1", "65536", "abc"]) {
+      assert.throws(
+        () => loadConfig(baseEnv({ HEALTH_PORT: badPort })),
+        /HEALTH_PORT must be an integer between 0 and 65535/,
+      );
+    }
   });
 });

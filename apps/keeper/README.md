@@ -114,9 +114,11 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `NETWORK_PASSPHRASE`    | -       | Network passphrase                                  |
 | `CONTRACT_ID`           | -       | Deployed `subscription-manager` contract id (C... address) |
 | `KEEPER_SECRET`         | -       | Secret key of the fee-paying keeper account (S... seed) |
-| `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
-| `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
-| `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
+| `POLL_INTERVAL_SECONDS` | 60        | Seconds between passes                                                                    |
+| `MAX_CHARGES_PER_TICK`  | 25        | Upper bound of charge transactions per pass                                               |
+| `DRY_RUN`               | false     | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
+| `HEALTH_HOST`           | 127.0.0.1 | Bind address for the HTTP `/healthz` server                                               |
+| `HEALTH_PORT`           | 8080      | Port for the HTTP `/healthz` server (`0` disables the HTTP server)                        |
 
 ## How it works
 
@@ -124,7 +126,31 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 2. For each id, `is_due` is simulated (read-only).
 3. Due subscriptions get a `charge` transaction. A failure, for example `PaymentFailed` when an allowance ran out, is logged and the pass continues.
 
-Known limits (good contributor issues): full scan every pass, no retry/backoff, no metrics, no unit tests yet.
+### Structured metrics
+
+After each completed `tick`, the keeper emits a structured JSON metric line (`kind: "metric"`, `metric: "keeper.tick"`) to standard output via `logger.metric`:
+
+| Field        | Description                                                |
+| ------------ | ---------------------------------------------------------- |
+| `checked`    | Candidate subscriptions evaluated with `is_due`            |
+| `due`        | Subscriptions reported due                                 |
+| `charged`    | Subscriptions successfully charged                         |
+| `failed`     | Subscriptions that failed `is_due` or `charge`             |
+| `events`     | New contract events ingested during the pass               |
+| `cursor`     | Last processed ledger after the pass                       |
+| `durationMs` | Elapsed tick duration in milliseconds                      |
+
+### Health endpoint
+
+In long-running mode (when `--once` is not set and `HEALTH_PORT > 0`), the keeper serves an HTTP health endpoint on `http://<HEALTH_HOST>:<HEALTH_PORT>/healthz` (default `http://127.0.0.1:8080/healthz`):
+
+- **`GET /healthz` / `HEAD /healthz`**:
+  - Returns **`200 OK`** (`status: "ok"`) while the keeper is running and has not failed its latest pass or begun shutting down.
+  - Returns **`503 Service Unavailable`** (`status: "unhealthy"`, with `reason`) if the latest pass threw an error or the process received `SIGINT`/`SIGTERM` and is shutting down.
+  - Response JSON includes `status`, optional `reason`, `startedAt`, `lastTickAt`, and `lastTick` (`TickResult` counters), and never exposes secrets or environment configuration.
+- Other paths return **`404 Not Found`**; methods other than `GET` and `HEAD` return **`405 Method Not Allowed`**.
+
+Known limits (good contributor issues): no retry/backoff yet.
 
 ## Security
 
@@ -189,11 +215,12 @@ npm run dev -w apps/keeper -- --force-backfill  # re-run bootstrap scan
 
 ### Tests
 
-Run the keeper tests and type check from the repository root:
+Run the keeper tests, type check, and build from the repository root:
 
 ```bash
 npm test -w apps/keeper
 npm run typecheck -w apps/keeper
+npm run build -w apps/keeper
 ```
 
-`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
+`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, structured `keeper.tick` metrics, the HTTP `/healthz` endpoint (`200` healthy, `503` on tick failure or shutdown, `404`/`405` handling), cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.

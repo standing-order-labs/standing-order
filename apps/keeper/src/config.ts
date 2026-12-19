@@ -1,5 +1,8 @@
 import { StrKey } from "@stellar/stellar-sdk";
 
+export const DEFAULT_HEALTH_HOST = "127.0.0.1";
+export const DEFAULT_HEALTH_PORT = 8080;
+
 export interface Config {
   rpcUrl: string;
   networkPassphrase: string;
@@ -8,6 +11,8 @@ export interface Config {
   pollIntervalMs: number;
   maxChargesPerTick: number;
   dryRun: boolean;
+  healthHost: string;
+  healthPort: number;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -30,6 +35,18 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   return parsed;
 }
 
+function portInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    throw new Error(`${name} must be an integer between 0 and 65535, got "${raw}"`);
+  }
+  return parsed;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const contractId = required(env, "CONTRACT_ID");
   if (!StrKey.isValidContract(contractId)) {
@@ -41,6 +58,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("KEEPER_SECRET is not a valid secret key");
   }
 
+  const rawHealthHost = env["HEALTH_HOST"]?.trim();
+  const healthHost = rawHealthHost && rawHealthHost.length > 0 ? rawHealthHost : DEFAULT_HEALTH_HOST;
+
   return {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
@@ -49,5 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    healthHost,
+    healthPort: portInt(env, "HEALTH_PORT", DEFAULT_HEALTH_PORT),
   };
 }

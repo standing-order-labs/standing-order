@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 
 import type { EventPage, KeeperChain, KeeperEvent } from "./chain.js";
+import { HealthTracker, startHealthServer } from "./index.js";
+import { tick, type TickResult } from "./keeper.js";
 import type { Logger } from "./logger.js";
-import { tick } from "./keeper.js";
 import { EMPTY_STATE, applyEvent, loadState, saveState, type KeeperState } from "./state.js";
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {} };
@@ -286,5 +287,123 @@ describe("state.applyEvent", () => {
     applyEvent(s, e);
     applyEvent(s, e);
     assert.deepEqual(s.candidates, ["1"]);
+  });
+});
+
+describe("structured tick metrics", () => {
+  it("emits checked, due, charged, failed, events, cursor, and durationMs matching TickResult", async () => {
+    const chain = new FakeChain();
+    chain.latest = 120;
+    chain.events = [ev("e1", 115, "subscribed", 4n, 1n)];
+    chain.due = new Set(["1", "2", "3", "4"]);
+    chain.failIsDue.add("2");
+    chain.failCharge.add("3");
+    const state: KeeperState = {
+      cursor: 110,
+      lastEventId: null,
+      candidates: ["1", "2", "3"],
+    };
+
+    const emitted: Array<{ name: string; fields?: Record<string, unknown> }> = [];
+    const metricLogger: Logger = {
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+      metric: (name, fields) => {
+        emitted.push({ name, fields });
+      },
+    };
+
+    const result = await tick(chain, state, mkCfg(), metricLogger);
+
+    assert.equal(emitted.length, 1);
+    assert.equal(emitted[0]!.name, "keeper.tick");
+    const fields = emitted[0]!.fields!;
+    assert.equal(fields.checked, result.checked);
+    assert.equal(fields.due, result.due);
+    assert.equal(fields.charged, result.charged);
+    assert.equal(fields.failed, result.failed);
+    assert.equal(fields.events, result.events);
+    assert.equal(fields.cursor, result.cursor);
+    assert.equal(typeof fields.durationMs, "number");
+    assert.ok((fields.durationMs as number) >= 0);
+    assert.deepEqual(
+      {
+        checked: fields.checked,
+        due: fields.due,
+        charged: fields.charged,
+        failed: fields.failed,
+      },
+      { checked: 4, due: 3, charged: 2, failed: 2 },
+    );
+  });
+});
+
+describe("GET /healthz endpoint", () => {
+  it("returns 200 while healthy, 503 when a tick fails or stopping, and never exposes secrets", async () => {
+    const tracker = new HealthTracker();
+    const healthServer = await startHealthServer("127.0.0.1", 0, () => tracker.snapshot(), silent);
+
+    try {
+      const initialRes = await fetch(healthServer.url);
+      assert.equal(initialRes.status, 200);
+      const initialBody = (await initialRes.json()) as Record<string, unknown>;
+      assert.equal(initialBody.status, "ok");
+      assert.equal(initialBody.lastTickAt, null);
+      assert.equal(initialBody.lastTick, null);
+
+      const tickResult: TickResult = {
+        checked: 5,
+        due: 3,
+        charged: 2,
+        failed: 1,
+        events: 2,
+        cursor: 450,
+      };
+      tracker.recordTickSuccess(tickResult);
+
+      const healthyRes = await fetch(healthServer.url);
+      assert.equal(healthyRes.status, 200);
+      const healthyBody = (await healthyRes.json()) as Record<string, unknown>;
+      assert.deepEqual(Object.keys(healthyBody).sort(), [
+        "lastTick",
+        "lastTickAt",
+        "startedAt",
+        "status",
+      ]);
+      assert.equal(healthyBody.status, "ok");
+      assert.equal(typeof healthyBody.lastTickAt, "string");
+      assert.deepEqual(healthyBody.lastTick, tickResult);
+
+      const headRes = await fetch(healthServer.url, { method: "HEAD" });
+      assert.equal(headRes.status, 200);
+      assert.equal(await headRes.text(), "");
+
+      tracker.recordTickFailure(new Error("rpc connection refused"));
+      const unhealthyRes = await fetch(healthServer.url);
+      assert.equal(unhealthyRes.status, 503);
+      const unhealthyBody = (await unhealthyRes.json()) as Record<string, unknown>;
+      assert.equal(unhealthyBody.status, "unhealthy");
+      assert.equal(unhealthyBody.reason, "rpc connection refused");
+
+      tracker.recordTickSuccess(tickResult);
+      const recoveredRes = await fetch(healthServer.url);
+      assert.equal(recoveredRes.status, 200);
+
+      tracker.markStopping();
+      const stoppingRes = await fetch(healthServer.url);
+      assert.equal(stoppingRes.status, 503);
+      const stoppingBody = (await stoppingRes.json()) as Record<string, unknown>;
+      assert.equal(stoppingBody.status, "unhealthy");
+      assert.equal(stoppingBody.reason, "shutting down");
+
+      const notFoundRes = await fetch(`http://127.0.0.1:${healthServer.port}/unknown`);
+      assert.equal(notFoundRes.status, 404);
+
+      const methodRes = await fetch(healthServer.url, { method: "POST" });
+      assert.equal(methodRes.status, 405);
+    } finally {
+      await healthServer.close();
+    }
   });
 });
