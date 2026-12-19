@@ -25,6 +25,7 @@ Open `http://localhost:3000`.
 | `npm run dev -w apps/web` | Start the development server |
 | `npm run build -w apps/web` | Production build (also type-checks) |
 | `npm run typecheck -w apps/web` | Run the TypeScript compiler without emitting files |
+| `npm test -w apps/web` | Run the unit tests |
 
 ## Configuration
 
@@ -33,9 +34,13 @@ Open `http://localhost:3000`.
 | `NEXT_PUBLIC_NETWORK` | `testnet` | Network name shown on the page |
 | `NEXT_PUBLIC_CONTRACT_ID` | none | Contract id to display |
 | `NEXT_PUBLIC_EXPLORER_BASE` | stellar.expert for the network | Explorer base URL |
+| `NEXT_PUBLIC_RPC_URL` | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint; must be an absolute `http` or `https` URL without credentials |
+| `NEXT_PUBLIC_NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` | Network passphrase used when building transactions |
 
 `NEXT_PUBLIC_*` values are embedded in the browser bundle at build time, so never put secrets in them.
 
+An invalid `NEXT_PUBLIC_RPC_URL` (not a URL, not `http`/`https`, or containing a username or password) stops the build with an error that names the variable. When you point the app at another network, set the RPC URL and the passphrase together.
+
 ## Deploying
 
-Any host that runs Next.js works. On Vercel, import the repository, set the root directory to `apps/web`, enable access to files outside the root directory (npm workspaces), and add the three variables above.
+Any host that runs Next.js works. On Vercel, import the repository, set the root directory to `apps/web`, enable access to files outside the root directory (npm workspaces), and add the variables above.

@@ -14,6 +14,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - A test that a charge fails with `PaymentFailed` when the subscriber has enough allowance but a balance below the plan amount, leaving the subscription and the merchant balance unchanged (`#137`).
 - A test that `list_plans` keeps merchants with interleaved plan creation separate, in creation order, and returns an empty list for a merchant with no plans (`#143`).
 - A test that the read-only functions keep returning correct data while the contract is paused, and that `is_due` is false for every subscription until unpause (`#134`).
+- Web: `NEXT_PUBLIC_RPC_URL` and `NEXT_PUBLIC_NETWORK_PASSPHRASE` in `apps/web/lib/config.ts`, with testnet defaults. An RPC URL that is not an absolute `http`/`https` URL, or that contains credentials, fails the build with an error naming the variable. Documented in `apps/web/.env.example` and the web README, with unit tests run by `npm test -w apps/web` (`#197`).
 
 ### Changed
 
