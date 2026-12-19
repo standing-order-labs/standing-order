@@ -14,6 +14,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - A test that a charge fails with `PaymentFailed` when the subscriber has enough allowance but a balance below the plan amount, leaving the subscription and the merchant balance unchanged (`#137`).
 - A test that `list_plans` keeps merchants with interleaved plan creation separate, in creation order, and returns an empty list for a merchant with no plans (`#143`).
 - A test that the read-only functions keep returning correct data while the contract is paused, and that `is_due` is false for every subscription until unpause (`#134`).
+- The keeper state file is versioned: unversioned files are migrated on load, and a file written by a newer keeper is refused with a clear error instead of being overwritten (`#165`).
 
 ### Changed
 

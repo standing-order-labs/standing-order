@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 
-import { EMPTY_STATE, loadState, saveState, type KeeperState } from "./state.js";
+import { EMPTY_STATE, loadState, saveState, STATE_VERSION, type KeeperState } from "./state.js";
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "keeper-state-"));
@@ -66,7 +66,10 @@ describe("saveState", () => {
       const state: KeeperState = { cursor: 42, lastEventId: "ev-9", candidates: ["3", "1", "2"] };
       await saveState(path, state);
       assert.deepEqual(await loadState(path), state);
-      assert.deepEqual(JSON.parse(await readFile(path, "utf8")), state);
+      assert.deepEqual(JSON.parse(await readFile(path, "utf8")), {
+        version: STATE_VERSION,
+        ...state,
+      });
     });
   });
 
@@ -77,6 +80,54 @@ describe("saveState", () => {
       await saveState(path, { cursor: 2, lastEventId: "b", candidates: ["1"] });
       assert.deepEqual(await loadState(path), { cursor: 2, lastEventId: "b", candidates: ["1"] });
       assert.deepEqual((await readdir(dir)).sort(), ["state.json"]);
+    });
+  });
+});
+
+describe("state file versioning", () => {
+  it("migrates an unversioned file and keeps its cursor", async () => {
+    await withTempDir(async (dir) => {
+      const path = join(dir, "state.json");
+      await writeFile(
+        path,
+        JSON.stringify({ cursor: 99, lastEventId: "ev-1", candidates: ["4"] }),
+        "utf8",
+      );
+      assert.deepEqual(await loadState(path), {
+        cursor: 99,
+        lastEventId: "ev-1",
+        candidates: ["4"],
+      });
+    });
+  });
+
+  it("refuses a newer version with a clear error and leaves the file alone", async () => {
+    await withTempDir(async (dir) => {
+      const path = join(dir, "state.json");
+      const raw = JSON.stringify({
+        version: STATE_VERSION + 1,
+        cursor: 12,
+        lastEventId: null,
+        candidates: [],
+      });
+      await writeFile(path, raw, "utf8");
+      await assert.rejects(loadState(path), (err: Error) => {
+        assert.match(err.message, new RegExp(`format version ${STATE_VERSION + 1}`));
+        assert.match(err.message, /Upgrade the keeper/);
+        assert.doesNotMatch(err.message, /Delete the file/);
+        return true;
+      });
+      assert.equal(await readFile(path, "utf8"), raw);
+    });
+  });
+
+  it("rejects a version that is not a positive integer", async () => {
+    await withTempDir(async (dir) => {
+      const path = join(dir, "state.json");
+      await writeFile(path, JSON.stringify({ version: "2", cursor: 1 }), "utf8");
+      await assert.rejects(loadState(path), /version field is not a positive integer/);
+      await writeFile(path, JSON.stringify({ version: 0, cursor: 1 }), "utf8");
+      await assert.rejects(loadState(path), /version field is not a positive integer/);
     });
   });
 });

@@ -153,12 +153,14 @@ State lives in a small JSON file (default `./.keeper-state.json`, override with 
 
 ```json
 {
+  "version": 1,
   "cursor": 123456,
   "lastEventId": "abc...:0",
   "candidates": ["1", "2", "42"]
 }
 ```
 
+- `version` — on-disk format version. Unversioned files are read as version 1 and rewritten with the field on the next save; a file written by a newer keeper is refused with a clear error instead of being overwritten.
 - `cursor` — highest ledger fully ingested.
 - `lastEventId` — last event id processed in `cursor` (same-ledger dedupe).
 - `candidates` — active subscription ids the keeper will consider for charging.
