@@ -106,6 +106,18 @@ journalctl -u standing-order-keeper.service -f
 
 systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so the file can stay root-only.
 
+## Exit codes
+
+`--once` runs exit with a code that schedulers and wrappers can act on:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The pass completed and no `is_due` check or `charge` failed. |
+| `1` | At least one `is_due` check or `charge` failed, or the pass itself failed. |
+| `2` | The configuration is invalid: a required variable is missing or malformed. |
+
+The long-running mode keeps retrying failed passes, so it only exits with `1` after a fatal error or `2` for invalid configuration.
+
 ## Configuration
 
 | Variable                | Default | Description                                         |

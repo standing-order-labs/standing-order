@@ -1,13 +1,22 @@
 import { StellarChain, type KeeperChain } from "./chain.js";
-import { parseFlags } from "./cli.js";
-import { loadConfig } from "./config.js";
+import { exitCodeFor, parseFlags } from "./cli.js";
+import { loadConfig, type Config } from "./config.js";
 import { reconcile, tick } from "./keeper.js";
 import { logger } from "./logger.js";
 import { loadState, saveState } from "./state.js";
 import { errorMessage, sleep } from "./util.js";
 
+function loadConfigOrExit(): Config {
+  try {
+    return loadConfig();
+  } catch (err) {
+    logger.error("invalid configuration", { error: errorMessage(err) });
+    process.exit(2);
+  }
+}
+
 async function main(): Promise<void> {
-  const cfg = loadConfig();
+  const cfg = loadConfigOrExit();
   const flags = parseFlags(process.argv.slice(2));
   const effectiveDryRun = flags.dryRun || cfg.dryRun;
   const chain = new StellarChain(cfg);
@@ -36,6 +45,7 @@ async function main(): Promise<void> {
     await saveState(flags.statePath, state);
   }
 
+  let exitCode = 0;
   do {
     try {
       const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
@@ -43,8 +53,10 @@ async function main(): Promise<void> {
       });
       await saveState(flags.statePath, state);
       logger.info("tick complete", { ...result });
+      exitCode = exitCodeFor(result);
     } catch (err) {
       logger.error("tick failed", { error: errorMessage(err) });
+      exitCode = 1;
     }
     if (flags.once || stopping) {
       break;
@@ -54,6 +66,9 @@ async function main(): Promise<void> {
 
   await saveState(flags.statePath, state).catch(() => undefined);
   logger.info("keeper stopped", { cursor: state.cursor });
+  if (flags.once) {
+    process.exitCode = exitCode;
+  }
 }
 
 main().catch((err) => {
