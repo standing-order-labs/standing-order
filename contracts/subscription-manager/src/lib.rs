@@ -24,7 +24,7 @@ mod test;
 pub use errors::Error;
 pub use types::{ChargeManyResult, Plan, Subscription, SubscriptionStatus};
 
-use soroban_sdk::{contract, contractimpl, token, Address, Env, Vec};
+use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
 /// Shortest allowed billing period (one hour). Guards against accidental
 /// "charge every second" plans.
@@ -69,15 +69,16 @@ pub struct SubscriptionManager;
 impl SubscriptionManager {
     // ------------------------------------------------------------------- admin
 
-    /// Set the initial contract admin. Can only be called once.
-    pub fn init_admin(env: Env, admin: Address) -> Result<(), Error> {
-        if storage::get_admin(&env).is_some() {
-            return Err(Error::AdminAlreadyInitialized);
-        }
+    /// Set the contract admin atomically at deployment. Replaces the old
+    /// `init_admin` call that ran as a separate transaction after
+    /// deployment, which left a window where anyone could claim the role
+    /// first (see `docs/THREAT_MODEL.md`, item 6). There is no way to call
+    /// this again or otherwise reset the admin; the only way to change it
+    /// afterwards is the two-step `nominate_admin` / `accept_admin` transfer.
+    pub fn __constructor(env: Env, admin: Address) {
         admin.require_auth();
         storage::extend_instance(&env);
         storage::set_admin(&env, &admin);
-        Ok(())
     }
 
     /// Start a two-step admin transfer by nominating `new_admin`.
@@ -266,6 +267,31 @@ impl SubscriptionManager {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// Set (or replace) a 32-byte hash of a plan's off-chain terms document,
+    /// so a subscriber can check that the terms they saw are the ones the
+    /// merchant committed to. Purely informational: it does not affect
+    /// `create_plan`, `subscribe` or `charge`, and is stored separately from
+    /// `Plan` so existing plan storage is unaffected. Requires the plan's
+    /// merchant's authorization. Allowed while the contract is paused and on
+    /// a deactivated plan, matching `set_trial_period` and
+    /// `set_max_subscribers`: like those, it only changes how the plan is
+    /// described, not what it charges.
+    pub fn set_plan_metadata_hash(env: Env, plan_id: u64, hash: BytesN<32>) -> Result<(), Error> {
+        let plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        plan.merchant.require_auth();
+
+        storage::extend_instance(&env);
+        storage::set_plan_metadata_hash(&env, plan_id, &hash);
+        events::PlanMetadataHashSet { plan_id, hash }.publish(&env);
+        Ok(())
+    }
+
+    /// The plan's off-chain terms hash, or `None` if the merchant has not
+    /// set one. Read-only.
+    pub fn get_plan_metadata_hash(env: Env, plan_id: u64) -> Option<BytesN<32>> {
+        storage::get_plan_metadata_hash(&env, plan_id)
     }
 
     /// Start a two-step transfer of a plan to `new_merchant` (see

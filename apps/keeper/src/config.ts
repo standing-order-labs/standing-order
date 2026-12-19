@@ -8,6 +8,10 @@ export interface Config {
   pollIntervalMs: number;
   maxChargesPerTick: number;
   dryRun: boolean;
+  /** Path to append one JSON line per failed is_due/charge. Unset disables logging entirely. */
+  outcomeLogPath?: string;
+  /** Sign each outcome line with KEEPER_SECRET so it can be verified offline. */
+  outcomeLogSign: boolean;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -41,6 +45,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("KEEPER_SECRET is not a valid secret key");
   }
 
+  const outcomeLogPath = env["OUTCOME_LOG_PATH"]?.trim();
+
   return {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
@@ -49,5 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    outcomeLogPath: outcomeLogPath && outcomeLogPath !== "" ? outcomeLogPath : undefined,
+    outcomeLogSign: (env["OUTCOME_LOG_SIGN"] ?? "false").trim().toLowerCase() === "true",
   };
 }

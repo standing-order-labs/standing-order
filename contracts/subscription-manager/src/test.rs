@@ -3,7 +3,7 @@
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    vec, Address, Env, Event, IntoVal, Val, Vec,
+    vec, Address, BytesN, Env, Event, IntoVal, Val, Vec,
 };
 
 use crate::{
@@ -25,15 +25,25 @@ struct Ctx<'a> {
     contract_id: Address,
     merchant: Address,
     subscriber: Address,
+    /// The contract's admin, set by the constructor at registration.
+    admin: Address,
 }
 
+/// Registers the contract with a freshly generated admin. Most tests don't
+/// care which address the admin is, only that admin-gated calls work.
 fn setup(env: &Env) -> Ctx<'_> {
+    setup_with_admin(env, &Address::generate(env))
+}
+
+/// Registers the contract with `admin` passed to its constructor, for tests
+/// that need to assert against a specific admin address later.
+fn setup_with_admin<'a>(env: &'a Env, admin: &Address) -> Ctx<'a> {
     env.mock_all_auths();
     env.ledger().set_timestamp(START);
 
-    let admin = Address::generate(env);
-    let token_addr = env.register_stellar_asset_contract_v2(admin).address();
-    let contract_id = env.register(SubscriptionManager, ());
+    let token_sac_admin = Address::generate(env);
+    let token_addr = env.register_stellar_asset_contract_v2(token_sac_admin).address();
+    let contract_id = env.register(SubscriptionManager, (admin.clone(),));
 
     let token = TokenClient::new(env, &token_addr);
     let token_admin = StellarAssetClient::new(env, &token_addr);
@@ -52,6 +62,7 @@ fn setup(env: &Env) -> Ctx<'_> {
         contract_id,
         merchant,
         subscriber,
+        admin: admin.clone(),
     }
 }
 
@@ -74,12 +85,10 @@ fn manager_events(c: &Ctx) -> soroban_sdk::testutils::ContractEvents {
     c.env.events().all().filter_by_contract(&c.contract_id)
 }
 
-/// Puts the test token on the allow-list, first initializing an admin if the
-/// test has not set one.
+/// Puts the test token on the allow-list. The admin always exists (it is
+/// set by the constructor at registration), so this only needs to allow the
+/// token.
 fn allow_test_token(c: &Ctx) {
-    if c.client.get_admin().is_none() {
-        c.client.init_admin(&Address::generate(c.env));
-    }
     if !c.client.is_token_allowed(&c.token.address) {
         c.client.allow_token(&c.token.address);
     }
@@ -1528,52 +1537,40 @@ fn cancel_requires_subscriber_authorization() {
 // ------------------------------------------------------------ admin & pause
 
 #[test]
-fn init_admin_sets_admin_and_rejects_reinitialization() {
+fn setup_registers_the_admin_passed_to_the_constructor() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
-    let other = Address::generate(c.env);
-
-    assert_eq!(c.client.get_admin(), None);
-    assert_eq!(c.client.get_pending_admin(), None);
-    assert!(!c.client.is_paused());
-
-    c.client.init_admin(&admin);
-    let auths = env.auths();
-    assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, admin);
-    assert_eq!(c.client.get_admin(), Some(admin));
-
-    assert_eq!(
-        c.client.try_init_admin(&other),
-        Err(Ok(Error::AdminAlreadyInitialized))
-    );
+    assert_eq!(c.client.get_admin(), Some(c.admin.clone()));
 }
 
 #[test]
-fn admin_operations_fail_when_uninitialized() {
+fn constructor_sets_admin_and_admin_functions_work_afterwards() {
     let env = Env::default();
-    let c = setup(&env);
-    let candidate = Address::generate(c.env);
+    let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
 
-    assert_eq!(
-        c.client.try_nominate_admin(&candidate),
-        Err(Ok(Error::AdminNotInitialized))
-    );
-    assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
-    assert_eq!(c.client.try_pause(), Err(Ok(Error::AdminNotInitialized)));
-    assert_eq!(c.client.try_unpause(), Err(Ok(Error::AdminNotInitialized)));
+    // The admin is already set from registration: there is no separate
+    // initialization call and no window where it is unset.
+    assert_eq!(c.client.get_admin(), Some(admin.clone()));
+    assert_eq!(c.client.get_pending_admin(), None);
+    assert!(!c.client.is_paused());
+
+    // Admin-gated functions work immediately, authorized by that same
+    // address, with no extra setup call.
+    c.client.pause();
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, admin);
+    assert!(c.client.is_paused());
 }
 
 #[test]
 fn admin_two_step_transfer_transitions_and_authorization() {
     let env = Env::default();
-    let c = setup(&env);
-    let admin = Address::generate(c.env);
+    let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let wrong_candidate = Address::generate(c.env);
     let next_admin = Address::generate(c.env);
-
-    c.client.init_admin(&admin);
 
     // Nominate a wrong address, then overwrite nomination before acceptance.
     c.client.nominate_admin(&wrong_candidate);
@@ -1607,10 +1604,8 @@ fn admin_two_step_transfer_transitions_and_authorization() {
 fn admin_methods_reject_missing_authorization() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
     let next_admin = Address::generate(c.env);
 
-    c.client.init_admin(&admin);
     c.client.nominate_admin(&next_admin);
 
     env.set_auths(&[]);
@@ -1629,8 +1624,6 @@ fn admin_methods_reject_missing_authorization() {
 fn pause_and_unpause_transitions_and_errors() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
-    c.client.init_admin(&admin);
 
     assert_eq!(c.client.try_unpause(), Err(Ok(Error::NotPaused)));
 
@@ -1647,8 +1640,6 @@ fn pause_and_unpause_transitions_and_errors() {
 fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
-    c.client.init_admin(&admin);
 
     let plan_id = new_plan(&c);
     let sub1 = c.client.subscribe(&c.subscriber, &plan_id);
@@ -1697,9 +1688,9 @@ fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
 
 // ------------------------------------------------------ is_due and state
 
-/// A contract with an admin, so tests can pause it, and one subscription.
+/// A contract (its admin is already set by the constructor) with one
+/// subscription, so tests can pause it.
 fn pausable_with_subscription(c: &Ctx) -> (u64, u64) {
-    c.client.init_admin(&Address::generate(c.env));
     let plan_id = new_plan(c);
     let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
     (plan_id, sub_id)
@@ -2452,8 +2443,6 @@ fn create_plan_rejects_tokens_not_on_the_allow_list() {
 fn allowing_and_disallowing_a_token() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(&env);
-    c.client.init_admin(&admin);
     let token = c.token.address.clone();
 
     c.client.allow_token(&token);
@@ -2495,16 +2484,7 @@ fn allow_list_changes_need_the_admin() {
     let env = Env::default();
     let c = setup(&env);
     let token = c.token.address.clone();
-    assert_eq!(
-        c.client.try_allow_token(&token),
-        Err(Ok(Error::AdminNotInitialized))
-    );
-    assert_eq!(
-        c.client.try_disallow_token(&token),
-        Err(Ok(Error::AdminNotInitialized))
-    );
 
-    c.client.init_admin(&Address::generate(&env));
     env.mock_auths(&[]);
     assert!(c.client.try_allow_token(&token).is_err());
     env.mock_all_auths();
@@ -2531,13 +2511,12 @@ fn sign_as(c: &Ctx, signer: &Address, fn_name: &str, args: Vec<Val>) {
 #[test]
 fn only_the_latest_nominee_can_accept_an_admin_transfer() {
     let env = Env::default();
-    let c = setup(&env);
     let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let replaced = Address::generate(&env);
     let nominee = Address::generate(&env);
-    c.client.init_admin(&admin);
 
-    // An initialized admin with no nomination still has nothing to accept.
+    // The constructor-set admin with no nomination still has nothing to accept.
     assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
 
     c.client.nominate_admin(&replaced);
@@ -2571,11 +2550,10 @@ fn only_the_latest_nominee_can_accept_an_admin_transfer() {
 #[test]
 fn admin_calls_signed_by_another_account_fail_and_change_nothing() {
     let env = Env::default();
-    let c = setup(&env);
     let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let outsider = Address::generate(&env);
     let token = c.token.address.clone();
-    c.client.init_admin(&admin);
 
     sign_as(
         &c,
@@ -2622,26 +2600,9 @@ fn admin_calls_signed_by_another_account_fail_and_change_nothing() {
 }
 
 #[test]
-fn init_admin_needs_the_new_admins_own_signature() {
-    let env = Env::default();
-    let c = setup(&env);
-    let admin = Address::generate(&env);
-    let outsider = Address::generate(&env);
-
-    sign_as(&c, &outsider, "init_admin", (admin.clone(),).into_val(&env));
-    assert!(c.client.try_init_admin(&admin).is_err());
-    assert_eq!(c.client.get_admin(), None);
-
-    sign_as(&c, &admin, "init_admin", (admin.clone(),).into_val(&env));
-    c.client.init_admin(&admin);
-    assert_eq!(c.client.get_admin(), Some(admin));
-}
-
-#[test]
 fn disallowing_a_token_that_was_never_listed_fails() {
     let env = Env::default();
     let c = setup(&env);
-    c.client.init_admin(&Address::generate(&env));
     let never_listed = Address::generate(&env);
 
     assert_eq!(
@@ -2660,31 +2621,29 @@ fn disallowing_a_token_that_was_never_listed_fails() {
 }
 
 #[test]
-fn init_admin_stays_closed_after_an_admin_transfer() {
+fn admin_cannot_be_reset_after_a_transfer() {
     let env = Env::default();
-    let c = setup(&env);
     let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let next_admin = Address::generate(&env);
-    c.client.init_admin(&admin);
     c.client.nominate_admin(&next_admin);
     c.client.accept_admin();
 
-    // Neither the old admin nor a fresh address can reset the role.
-    assert_eq!(
-        c.client.try_init_admin(&admin),
-        Err(Ok(Error::AdminAlreadyInitialized))
-    );
-    assert_eq!(
-        c.client.try_init_admin(&Address::generate(&env)),
-        Err(Ok(Error::AdminAlreadyInitialized))
-    );
+    // There is no entry point that resets `Admin`: the constructor runs
+    // only once, at deployment, and the only way to change the role
+    // afterwards is the two-step `nominate_admin` / `accept_admin` transfer
+    // completed above. The previous admin has no path back to it except
+    // being re-nominated and accepted by the current admin.
+    sign_as(&c, &admin, "pause", ().into_val(&env));
+    assert!(c.client.try_pause().is_err());
     assert_eq!(c.client.get_admin(), Some(next_admin));
 }
 
 /// Clients match on these numbers, so changing one is a breaking change.
+/// Code 10 (`AdminAlreadyInitialized`) was retired along with `init_admin`
+/// and is intentionally absent, not renumbered.
 #[test]
 fn admin_error_codes_are_stable() {
-    assert_eq!(Error::AdminAlreadyInitialized as u32, 10);
     assert_eq!(Error::AdminNotInitialized as u32, 11);
     assert_eq!(Error::NoPendingAdmin as u32, 12);
     assert_eq!(Error::ContractPaused as u32, 13);
@@ -3124,6 +3083,221 @@ fn a_pending_nomination_ttl_is_extended_when_read() {
     assert_eq!(ttl(), 30 * day_in_ledgers);
 }
 
+// --------------------------------------------------------- plan metadata hash
+
+fn hash(env: &Env, fill: u8) -> BytesN<32> {
+    BytesN::from_array(env, &[fill; 32])
+}
+
+#[test]
+fn set_plan_metadata_hash_success_and_replacement() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), None);
+
+    let terms_v1 = hash(&env, 1);
+    c.client.set_plan_metadata_hash(&plan_id, &terms_v1);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), Some(terms_v1.clone()));
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::PlanMetadataHashSet {
+            plan_id,
+            hash: terms_v1,
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+
+    // Replacing an existing hash overwrites it and emits again.
+    let terms_v2 = hash(&env, 2);
+    c.client.set_plan_metadata_hash(&plan_id, &terms_v2);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), Some(terms_v2.clone()));
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::PlanMetadataHashSet {
+            plan_id,
+            hash: terms_v2,
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+}
+
+#[test]
+fn set_plan_metadata_hash_rejects_wrong_caller() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let outsider = Address::generate(&env);
+
+    sign_as(
+        &c,
+        &outsider,
+        "set_plan_metadata_hash",
+        (plan_id, hash(&env, 9)).into_val(&env),
+    );
+    assert!(c.client.try_set_plan_metadata_hash(&plan_id, &hash(&env, 9)).is_err());
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), None);
+}
+
+#[test]
+fn set_plan_metadata_hash_rejects_unknown_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(
+        c.client.try_set_plan_metadata_hash(&99, &hash(&env, 1)),
+        Err(Ok(Error::PlanNotFound))
+    );
+}
+
+#[test]
+fn get_plan_metadata_hash_is_none_for_unknown_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(c.client.get_plan_metadata_hash(&99), None);
+}
+
+#[test]
+fn plan_metadata_hash_does_not_affect_subscribing_or_charging() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 3));
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    advance(&env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+
+    // Setting it after the plan is deactivated (and while paused) still
+    // works: it only describes the plan, it does not gate charging.
+    c.client.deactivate_plan(&plan_id);
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 4));
+    c.client.pause();
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 5));
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), Some(hash(&env, 5)));
+}
+
+#[test]
+fn plan_metadata_hash_ttl_is_extended_when_read() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+    let plan_id = new_plan(&c);
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 6));
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl = || {
+        env.as_contract(&c.contract_id, || {
+            env.storage()
+                .persistent()
+                .get_ttl(&DataKey::PlanMetadataHash(plan_id))
+        })
+    };
+    assert_eq!(ttl(), 30 * day_in_ledgers);
+
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    assert!(c.client.get_plan_metadata_hash(&plan_id).is_some());
+    assert_eq!(ttl(), 30 * day_in_ledgers);
+}
+
+// ------------------------------------------- disallow_token on existing plans
+
+#[test]
+fn disallow_token_blocks_new_plan_creation() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &token, &PRICE, &PERIOD),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+}
+
+/// `subscribe` does not check the plan's token against the allow-list (only
+/// `create_plan` does, per `subscription_plan` in lib.rs), so a disallowed
+/// token does not stop new subscribers from joining an existing plan. This
+/// may be more permissive than a reader of `disallow_token`'s doc comment
+/// ("existing plans and subscriptions are not affected") would expect, since
+/// it also covers subscribers who join *after* the token was disallowed, not
+/// just ones who joined before. Pinned here as the current, real behavior.
+#[test]
+fn disallow_token_does_not_block_subscribing_to_an_existing_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Active
+    );
+}
+
+#[test]
+fn disallow_token_does_not_block_charging_an_existing_subscription() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    advance(&env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+}
+
+#[test]
+fn disallow_token_does_not_block_cancelling_an_existing_subscription() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    c.client.cancel(&sub_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Cancelled
+    );
+}
+
+#[test]
+fn allow_token_again_restores_plan_creation() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &token, &PRICE, &PERIOD),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+
+    c.client.allow_token(&token);
+    let plan_id = c.client.create_plan(&c.merchant, &token, &PRICE, &PERIOD);
+    assert!(c.client.get_plan(&plan_id).active);
+}
+
 // ------------------------------------------------------------- re-entrancy
 
 /// A token that tries to call back into `charge` from inside `transfer_from`,
@@ -3248,7 +3422,7 @@ fn hostile_setup(env: &Env) -> Hostile<'_> {
     env.mock_all_auths();
     env.ledger().set_timestamp(START);
     let token = HostileTokenClient::new(env, &env.register(HostileToken, ()));
-    let contract_id = env.register(SubscriptionManager, ());
+    let contract_id = env.register(SubscriptionManager, (Address::generate(env),));
     let client = SubscriptionManagerClient::new(env, &contract_id);
     let merchant = Address::generate(env);
     let subscriber = Address::generate(env);
@@ -3256,7 +3430,6 @@ fn hostile_setup(env: &Env) -> Hostile<'_> {
 
     // Plans need an allow-listed token; listing a hostile one is exactly the
     // mistake these tests guard against.
-    client.init_admin(&Address::generate(env));
     client.allow_token(&token.address);
     let plan_id = client.create_plan(&merchant, &token.address, &PRICE, &PERIOD);
     let sub_id = client.subscribe(&subscriber, &plan_id);

@@ -170,8 +170,9 @@ What changes and what does not:
 | ------------------ | ---------- | -------------- | -------------------------------------------------- |
 | `PlanCount`        | instance   | `u64`          | Last issued plan id                                |
 | `SubCount`         | instance   | `u64`          | Last issued subscription id                        |
-| `Admin`            | instance   | `Address`      | Optional admin set by `init_admin`                 |
+| `Admin`            | instance   | `Address`      | Set once, atomically, by the constructor at deployment |
 | `PendingAdmin`     | instance   | `Address`      | Nominated admin awaiting `accept_admin`            |
+| `PlanMetadataHash(plan_id)` | persistent | `BytesN<32>` | Optional merchant-set hash of a plan's off-chain terms; `None` (key absent) until set; TTL extended on read/write |
 | `Paused`           | instance   | `bool`         | Emergency pause flag (`false` when unset)          |
 | `AllowedToken(token)` | persistent | `bool`      | Present (`true`) only for allow-listed tokens; removed by `disallow_token`; TTL extended on read/write |
 | `Plan(plan_id)`    | persistent | `Plan`         | TTL extended on read/write                         |
@@ -193,7 +194,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 | Function          | Auth                      | Notes                                                          |
 | ----------------- | ------------------------- | -------------------------------------------------------------- |
-| `init_admin`      | initial admin             | One-time setup; fails with `AdminAlreadyInitialized` thereafter |
+| *(constructor)*   | initial admin             | Sets `Admin` atomically at deployment; there is no entry point to call this again or otherwise reset the admin |
 | `nominate_admin`  | current admin             | Starts two-step admin transfer (`PendingAdmin`)                |
 | `accept_admin`    | pending admin             | Completes two-step transfer and clears `PendingAdmin`          |
 | `pause`           | current admin             | Blocks `create_plan`, `subscribe`, `charge`, `nominate_merchant` and `accept_merchant` |
@@ -204,6 +205,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `set_max_subscribers` | plan's merchant      | Requires the plan to be active; remains allowed while paused |
 | `deactivate_plan` | plan's merchant           | Remains allowed while paused                                   |
 | `set_trial_period` | plan's merchant          | Requires the plan to be active; remains allowed while paused |
+| `set_plan_metadata_hash` | plan's merchant     | Sets or replaces a plan's off-chain terms hash; does not require the plan to be active and remains allowed while paused (it only changes how the plan is described, not what it charges) |
 | `nominate_merchant` | plan's merchant         | Starts a two-step plan transfer; requires an active plan; reverts with `ContractPaused` while paused |
 | `cancel_merchant_nomination` | plan's merchant | Withdraws a pending plan transfer; remains allowed while paused |
 | `accept_merchant` | pending nominee           | Completes the transfer; requires an active plan; reverts with `ContractPaused` while paused |
@@ -227,6 +229,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `get_pending_merchant` | none (read-only) | Returns a plan's nominated merchant, or `None` when no transfer is pending or the plan is unknown |
 | `is_paused` | none (read-only) | Returns the pause state |
 | `is_token_allowed` | none (read-only) | Returns whether a token is allow-listed |
+| `get_plan_metadata_hash` | none (read-only) | Returns a plan's off-chain terms hash, or `None` if the merchant has not set one |
 | `version` | none (read-only) | Returns the contract version |
 
 `charge` is safe to leave open because the destination, amount and timing are fixed by the plan and the schedule, not by the caller. Admin control is intentionally narrow: an admin can only transfer the role in two steps (`nominate_admin` then `accept_admin`) or toggle the pause switch, and cannot custody funds, alter plans, or block `cancel`.
@@ -246,8 +249,8 @@ The contract returns the following error codes. The canonical definitions live i
 | 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
 | 8    | `PaymentFailed`           | Token `transfer_from` failed (balance or allowance)            |
 | 9    | `PlanAlreadyInactive`     | Plan is already deactivated                                    |
-| 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
-| 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
+| 10   | *(retired)*               | Was `AdminAlreadyInitialized`, returned by the removed `init_admin`. Not reused, so old clients see a clean miss rather than a reassigned meaning. |
+| 11   | `AdminNotInitialized`     | Defensive check in admin-gated functions; unreachable through this contract's own API since the constructor always sets the admin at deployment |
 | 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
 | 13   | `ContractPaused`          | `create_plan`, `subscribe`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
@@ -278,10 +281,20 @@ The contract returns the following error codes. The canonical definitions live i
 
 ### Token allow-list
 
-- **Default state: empty.** A fresh deployment accepts no token, so no plan can be created until an admin exists (`init_admin`) and has called `allow_token(token)` for each token merchants may use.
+- **Default state: empty.** A fresh deployment accepts no token, so no plan can be created until the admin (set by the constructor at deployment) has called `allow_token(token)` for each token merchants may use.
 - **How a token becomes eligible:** the admin calls `allow_token(token)`, which stores `AllowedToken(token)` and emits `TokenAllowed`. `is_token_allowed(token)` reports the current state.
-- **Removing a token:** `disallow_token(token)` deletes the entry and emits `TokenDisallowed`. Only `create_plan` checks the list, so existing plans and subscriptions in that token keep working: they can still be charged and cancelled. Merchants who want to stop them deactivate their plans.
+- **Removing a token — verified behavior (`#114`):** `disallow_token(token)` deletes the entry and emits `TokenDisallowed`. Only `create_plan` checks the list:
+  - `create_plan` with the disallowed token fails with `TokenNotAllowed`.
+  - `subscribe` and `subscribe_with_approval` on a plan that already uses the disallowed token still succeed, including for subscribers who join *after* the token was disallowed — `subscription_plan` (the shared check `subscribe` runs before creating a subscription) does not look at the allow-list at all, only at the plan's `active` flag, duplicate-subscription check and `max_subscribers` cap.
+  - `charge` on an existing subscription in the disallowed token still succeeds; the allow-list is not consulted.
+  - `cancel` is unaffected, as it always is regardless of token state.
+  - Calling `allow_token(token)` again immediately makes it usable for new plans.
+  - Merchants who want to stop a plan from accepting new subscribers after disallowing its token should also `deactivate_plan` it; `disallow_token` alone does not do that.
 - The list only says which token contracts plans may name; it does not change how tokens are called.
+
+### Plan metadata hash
+
+A plan's `token`, `amount` and `period` describe what is charged, but not what the subscriber is agreeing to. `set_plan_metadata_hash(plan_id, hash)` lets a merchant anchor a 32-byte hash (for example, a SHA-256 digest of an off-chain terms document) for one of their plans, so a subscriber can later recompute the hash of the terms they were shown and check it against what the merchant committed to on-chain. `get_plan_metadata_hash(plan_id)` returns it, or `None` if never set. It is stored under its own `PlanMetadataHash(plan_id)` key, separate from `Plan`, so adding it did not change `Plan`'s storage shape. Setting it emits `PlanMetadataHashSet` (see [`docs/EVENT_SCHEMA.md`](EVENT_SCHEMA.md)). It does not require the plan to be active and is allowed while the contract is paused — it only changes how a plan is described, not what it charges, the same reasoning `set_trial_period` and `set_max_subscribers` already use. It has no effect on `create_plan`, `subscribe` or `charge`.
 
 ### Re-entrancy
 

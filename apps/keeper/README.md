@@ -117,6 +117,8 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
 | `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
 | `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
+| `OUTCOME_LOG_PATH`      | unset   | Append one JSON line per failed `is_due` check or failed `charge` to this file. Unset: nothing is opened or written. |
+| `OUTCOME_LOG_SIGN`      | false   | Sign each outcome line with `KEEPER_SECRET` so it can be verified offline later. Has no effect if `OUTCOME_LOG_PATH` is unset. |
 
 ## How it works
 
@@ -187,6 +189,37 @@ npm run dev -w apps/keeper -- --reconcile       # rebuild candidates from full s
 npm run dev -w apps/keeper -- --force-backfill  # re-run bootstrap scan
 ```
 
+### Outcome log
+
+By default a failed `is_due` check or failed `charge` only appears in the process log (`log.warn`), which is not durable. Setting `OUTCOME_LOG_PATH` makes the keeper also append one append-only JSON line per failure, so a merchant and a subscriber have something to compare notes against after a dispute:
+
+```bash
+OUTCOME_LOG_PATH=/var/log/standing-order-keeper/outcomes.jsonl npm run dev -w apps/keeper
+```
+
+Each line looks like:
+
+```json
+{"time":"2026-12-19T10:00:00.000Z","subscriptionId":"42","step":"charge","error":"charge failed for 42","ledger":123456}
+```
+
+Set `OUTCOME_LOG_SIGN=true` to also sign each line with `KEEPER_SECRET` (the same key the keeper already uses to sign transactions — no separate key is generated) and embed the signing public key in the line. Verify a log file offline, without network access, at any time:
+
+```bash
+npm run verify-outcome-log -w apps/keeper -- /var/log/standing-order-keeper/outcomes.jsonl
+```
+
+It recomputes each signed line's signature from its own `time`/`subscriptionId`/`step`/`error`/`ledger` fields and reports which lines verify, which fail, and which were written unsigned.
+
+**What a signed record proves:** whoever held the private key for the embedded public key produced that exact line, with those exact field values, at some point. Mutating any field after the fact breaks the signature.
+
+**What it does not prove:**
+- That the chain state the keeper claims to have observed (the failure, the ledger) was actually correct at that moment — the keeper is self-reporting what it saw, not citing a chain-verifiable proof.
+- That the operator ran the keeper continuously, or at all — a missing record proves nothing, since nothing stops someone from not running it or from deleting the file (append-only is this tool's own behavior, not something enforced against whoever controls the filesystem).
+- Anything, if `KEEPER_SECRET` itself is compromised: the same key both authorizes charges and signs these records, so a compromised key can forge outcome lines just as easily as it can submit transactions.
+
+See `docs/THREAT_MODEL.md` for how this fits into the project's broader threat model (short version: it is explicitly out of scope for the contract's own guarantees, in the same way the rest of keeper deployment security is).
+
 ### Tests
 
 Run the keeper tests and type check from the repository root:
@@ -196,4 +229,4 @@ npm test -w apps/keeper
 npm run typecheck -w apps/keeper
 ```
 
-`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
+`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, cursor persistence across restart, gap recovery, bootstrap scanning, idempotency, and the outcome log (writing, disabled mode, signing, offline verification, and tamper detection).

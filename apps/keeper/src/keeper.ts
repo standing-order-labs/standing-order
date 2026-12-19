@@ -1,6 +1,7 @@
 import type { KeeperChain, KeeperEvent } from "./chain.js";
 import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
+import type { OutcomeLogger } from "./outcomes.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
 import { errorMessage } from "./util.js";
@@ -42,6 +43,7 @@ export async function tick(
   cfg: Pick<Config, "maxChargesPerTick" | "dryRun">,
   log: Logger,
   opts: TickOptions = {},
+  outcomeLog?: OutcomeLogger,
 ): Promise<TickResult> {
   const result: TickResult = {
     checked: 0,
@@ -68,7 +70,14 @@ export async function tick(
       due = await chain.isDue(subId);
     } catch (err) {
       result.failed++;
-      log.warn("is_due check failed", { subId, error: errorMessage(err) });
+      const message = errorMessage(err);
+      log.warn("is_due check failed", { subId, error: message });
+      await outcomeLog?.record({
+        subscriptionId: idStr,
+        step: "is_due",
+        error: message,
+        ledger: state.cursor >= 0 ? state.cursor : undefined,
+      });
       continue;
     }
     if (!due) {
@@ -87,7 +96,14 @@ export async function tick(
       log.info("charged subscription", { subId, hash });
     } catch (err) {
       result.failed++;
-      log.warn("charge failed", { subId, error: errorMessage(err) });
+      const message = errorMessage(err);
+      log.warn("charge failed", { subId, error: message });
+      await outcomeLog?.record({
+        subscriptionId: idStr,
+        step: "charge",
+        error: message,
+        ledger: state.cursor >= 0 ? state.cursor : undefined,
+      });
     }
   }
 

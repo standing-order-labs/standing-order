@@ -3,6 +3,7 @@ import { parseFlags } from "./cli.js";
 import { loadConfig } from "./config.js";
 import { reconcile, tick } from "./keeper.js";
 import { logger } from "./logger.js";
+import { createOutcomeLogger } from "./outcomes.js";
 import { loadState, saveState } from "./state.js";
 import { errorMessage, sleep } from "./util.js";
 
@@ -11,6 +12,7 @@ async function main(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const effectiveDryRun = flags.dryRun || cfg.dryRun;
   const chain = new StellarChain(cfg);
+  const outcomeLog = createOutcomeLogger(cfg);
 
   let stopping = false;
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -38,9 +40,14 @@ async function main(): Promise<void> {
 
   do {
     try {
-      const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
-        forceBackfill: flags.forceBackfill,
-      });
+      const result = await tick(
+        chain,
+        state,
+        { ...cfg, dryRun: effectiveDryRun },
+        logger,
+        { forceBackfill: flags.forceBackfill },
+        outcomeLog,
+      );
       await saveState(flags.statePath, state);
       logger.info("tick complete", { ...result });
     } catch (err) {
