@@ -117,6 +117,8 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
 | `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
 | `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
+| `FEE_STROOPS`           | 100     | Fee, in stroops, for every transaction the keeper builds. Raise it on a congested network. |
+| `TX_TIMEOUT_SECONDS`    | 30      | Transaction validity window, in seconds, passed to `setTimeout`. Raise it alongside `FEE_STROOPS` if transactions expire before they confirm. |
 
 ## How it works
 
@@ -125,6 +127,12 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 3. Due subscriptions get a `charge` transaction. A failure, for example `PaymentFailed` when an allowance ran out, is logged and the pass continues.
 
 Known limits (good contributor issues): full scan every pass, no retry/backoff, no metrics, no unit tests yet.
+
+## Running more than one keeper
+
+`charge` is permissionless, so nothing stops two keepers from both deciding the same subscription is due and both calling `charge` for it. The first call to actually land advances `next_charge`; the second reverts with the contract's `NotDue` error, because by the time it executes the subscription is no longer due. The keeper detects this specific revert (not just any charge failure) and logs it at `info` level instead of `warn`, and does not count it in `failed` — it is an expected outcome of running more than one keeper, not a sign that anything is broken. Any other charge error (for example `PaymentFailed` from an exhausted allowance) is still logged at `warn` and counted as a failure, exactly as before.
+
+This makes it safe to run multiple keeper instances — on different machines, with different accounts, or on overlapping schedules — as a way to raise availability. Each instance pays its own transaction fees independently; the common case (the loser's `charge` reverts during simulation, before the transaction is ever submitted) costs the loser nothing, though a closer race where both transactions reach the network could still have the losing one charged a fee for a failed submission.
 
 ## Security
 

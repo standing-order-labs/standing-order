@@ -1,4 +1,4 @@
-import { StrKey } from "@stellar/stellar-sdk";
+import { BASE_FEE, StrKey } from "@stellar/stellar-sdk";
 
 export interface Config {
   rpcUrl: string;
@@ -8,6 +8,10 @@ export interface Config {
   pollIntervalMs: number;
   maxChargesPerTick: number;
   dryRun: boolean;
+  /** Fee in stroops for every transaction the keeper builds. */
+  feeStroops: number;
+  /** Transaction validity window, in seconds, passed to `setTimeout`. */
+  txTimeoutSeconds: number;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -49,5 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    feeStroops: positiveInt(env, "FEE_STROOPS", Number(BASE_FEE)),
+    txTimeoutSeconds: positiveInt(env, "TX_TIMEOUT_SECONDS", 30),
   };
 }

@@ -37,7 +37,7 @@ The admin surface is deliberately small: `init_admin`, `nominate_admin` and `acc
 | 5 | Re-entrancy through token callbacks | A hostile-token test re-enters `charge` and checks state stays consistent | Tested |
 | 6 | Admin initialization front-running | `init_admin` is a separate call after deployment, so the first caller becomes admin. Call it in the same step as the deployment | **Open**: a constructor-based setup is planned |
 | 7 | Admin key compromise | Impact is limited to pausing and changing the token allow-list. Use a multisig admin on mainnet | Accepted for testnet |
-| 8 | Storage expiry (TTL) | Entries extend their TTL on use; `bump_subscription` is permissionless | Mitigated |
+| 8 | Storage expiry (TTL) | Entries extend their TTL on use; `bump_subscription` is permissionless. Verified by `bump_subscription_keeps_entries_readable_past_their_original_ttl_window`, `entry_never_bumped_or_used_becomes_unreadable_after_ttl_expiry`, `charge_extends_subscription_and_plan_ttl` and `cancel_extends_subscription_ttl_but_not_plan_ttl` in `test.rs` | Mitigated, tested |
 | 9 | Arithmetic overflow in schedule math | Checked arithmetic, release profile with `overflow-checks = true`, property tests, and plan periods capped at `MAX_PERIOD_SECS` (ten years) | Mitigated, tested |
 | 10 | Keeper griefing or spam | A failed `charge` reverts cleanly; keepers have no privileges | Mitigated |
 | 11 | Timestamp manipulation | Uses the ledger timestamp; the minimum period is one hour | Accepted |

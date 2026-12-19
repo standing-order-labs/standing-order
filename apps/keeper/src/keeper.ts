@@ -3,7 +3,7 @@ import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
-import { errorMessage } from "./util.js";
+import { errorMessage, isNotDueError } from "./util.js";
 
 export interface TickResult {
   checked: number;
@@ -86,6 +86,13 @@ export async function tick(
       result.charged++;
       log.info("charged subscription", { subId, hash });
     } catch (err) {
+      if (isNotDueError(err)) {
+        // Another keeper (or this one, in a previous pass) already charged
+        // this subscription between our `isDue` check and this `charge`
+        // call. Expected when running more than one keeper; not a failure.
+        log.info("charge was not due (another keeper won the race)", { subId });
+        continue;
+      }
       result.failed++;
       log.warn("charge failed", { subId, error: errorMessage(err) });
     }

@@ -1984,6 +1984,156 @@ fn bump_subscription_missing_plan_fails() {
     );
 }
 
+/// Advancing past the TTL window a subscription and its plan were *originally*
+/// written with does not make them unreadable, as long as `bump_subscription`
+/// renewed them first.
+#[test]
+fn bump_subscription_keeps_entries_readable_past_their_original_ttl_window() {
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let plan_before = c.client.get_plan(&plan_id);
+    let sub_before = c.client.get_subscription(&sub_id);
+
+    let day_in_ledgers: u32 = 17_280;
+
+    // Advance 16 days (remaining TTL now below the 15-day renewal threshold)
+    // and bump before either entry would otherwise expire.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    c.client.bump_subscription(&sub_id);
+
+    // Advance another 20 days: 36 days have now passed since both entries
+    // were written with a 30-day TTL, so without the bump both would be long
+    // past their original expiry. Because `bump_subscription` reset the TTL,
+    // they are still readable and unchanged.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 20 * day_in_ledgers);
+
+    assert_eq!(c.client.get_plan(&plan_id), plan_before);
+    assert_eq!(c.client.get_subscription(&sub_id), sub_before);
+}
+
+/// A subscription and plan that are written once and never read, written or
+/// bumped again stop being readable once the ledger sequence passes their
+/// TTL. Soroban's archival model requires an expired entry to be restored
+/// before it can be accessed again; a plain read without restoring traps,
+/// it does not return `None` to the contract. This is inferred from
+/// documented Soroban archival semantics and has not been confirmed by
+/// running this test, since this environment does not execute `cargo test`.
+#[test]
+#[should_panic]
+fn entry_never_bumped_or_used_becomes_unreadable_after_ttl_expiry() {
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let _sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    // The initial write set a 30-day TTL. Advance 35 days with nothing in
+    // between to renew it, well past that window.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 35 * day_in_ledgers);
+
+    c.client.get_plan(&plan_id);
+}
+
+/// `charge` extends the TTL of both the subscription it updates and the plan
+/// it reads, since it calls `get_plan` (a TTL-extending read) and rewrites
+/// the subscription via `set_sub`.
+#[test]
+fn charge_extends_subscription_and_plan_ttl() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    // `setup`'s allowance expires at ledger 100_000, well before the TTL
+    // advances below exercise; re-approve with a distant expiry so `charge`'s
+    // `transfer_from` keeps working after the ledger sequence jump.
+    c.token
+        .approve(&c.subscriber, &c.contract_id, &(PRICE * 10), &10_000_000);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+
+    // Advance the clock so the next charge is due, and the ledger sequence
+    // so the stored TTL drops below the renewal threshold.
+    advance(c.env, PERIOD);
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+
+    let (plan_ttl_before, sub_ttl_before) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_before, 14 * day_in_ledgers);
+    assert_eq!(sub_ttl_before, 14 * day_in_ledgers);
+
+    c.client.charge(&sub_id);
+
+    let (plan_ttl_after, sub_ttl_after) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_after, ttl_extend_to);
+    assert_eq!(sub_ttl_after, ttl_extend_to);
+}
+
+/// `cancel` extends the TTL of the subscription it rewrites, but it never
+/// reads or writes the plan, so the plan's TTL is left exactly where it was.
+#[test]
+fn cancel_extends_subscription_ttl_but_not_plan_ttl() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+
+    let (plan_ttl_before, sub_ttl_before) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_before, 14 * day_in_ledgers);
+    assert_eq!(sub_ttl_before, 14 * day_in_ledgers);
+
+    c.client.cancel(&sub_id);
+
+    let (plan_ttl_after, sub_ttl_after) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_after, plan_ttl_before);
+    assert_eq!(sub_ttl_after, ttl_extend_to);
+}
+
 // ------------------------------------------------ subscriber subscription index
 
 #[test]
@@ -3500,5 +3650,168 @@ mod schedule {
         let sub = c.client.get_subscription(&sub_id);
         assert_eq!(sub.charges, 1);
         assert_eq!(sub.next_charge, u64::MAX);
+    }
+}
+
+// ------------------------------------------------------------- resource usage
+
+/// Measures CPU instructions and memory for `subscribe`, `charge` and
+/// `cancel`, with a small amount of existing state and with 100 existing
+/// subscriptions on the plan, as a baseline and an early warning if the
+/// contract becomes noticeably more expensive as state grows.
+///
+/// **The ceilings asserted below are placeholders, not real measurements.**
+/// This environment does not run `cargo test`, so the actual instruction and
+/// memory counts for this SDK/contract version have never been observed
+/// here. Run
+/// `cargo test --package subscription-manager resource_usage -- --nocapture`
+/// once, read the printed values, and replace every `UNVERIFIED_CEILING_*`
+/// constant below with the real measured value plus headroom. The
+/// `docs/RESOURCE_USAGE.md` table this issue also added must be filled in
+/// from that same run; its cells currently say so explicitly instead of
+/// carrying invented numbers.
+mod resource_usage {
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+
+    use super::{new_plan, setup, PERIOD, PRICE};
+
+    // PLACEHOLDER: unverified. See the module doc comment above.
+    const UNVERIFIED_CEILING_INSTRUCTIONS: i64 = 50_000_000;
+    const UNVERIFIED_CEILING_MEM_BYTES: i64 = 10_000_000;
+
+    struct Usage {
+        instructions: i64,
+        mem_bytes: i64,
+    }
+
+    fn measure(env: &Env, f: impl FnOnce()) -> Usage {
+        f();
+        let resources = env.cost_estimate().resources();
+        Usage {
+            instructions: resources.instructions,
+            mem_bytes: resources.mem_bytes,
+        }
+    }
+
+    fn assert_within_ceiling(label: &str, usage: &Usage) {
+        // Printed so a real `cargo test -- --nocapture` run surfaces the
+        // numbers that belong in docs/RESOURCE_USAGE.md and in the
+        // UNVERIFIED_CEILING_* constants above.
+        std::println!(
+            "{label}: {} instructions, {} mem_bytes",
+            usage.instructions,
+            usage.mem_bytes
+        );
+        assert!(
+            usage.instructions < UNVERIFIED_CEILING_INSTRUCTIONS,
+            "{label}: {} instructions exceeds the placeholder ceiling of {}",
+            usage.instructions,
+            UNVERIFIED_CEILING_INSTRUCTIONS
+        );
+        assert!(
+            usage.mem_bytes < UNVERIFIED_CEILING_MEM_BYTES,
+            "{label}: {} mem_bytes exceeds the placeholder ceiling of {}",
+            usage.mem_bytes,
+            UNVERIFIED_CEILING_MEM_BYTES
+        );
+    }
+
+    /// Creates `count` additional active subscriptions on `plan_id`, each for
+    /// a distinct, funded and approved subscriber.
+    fn fill_subscriptions(c: &super::Ctx<'_>, plan_id: u64, count: u32) {
+        let live_until = c.env.ledger().sequence().saturating_add(10_000_000);
+        for _ in 0..count {
+            let subscriber = Address::generate(c.env);
+            c.token_admin.mint(&subscriber, &(PRICE * 2));
+            c.token
+                .approve(&subscriber, &c.contract_id, &(PRICE * 2), &live_until);
+            c.client.subscribe(&subscriber, &plan_id);
+        }
+    }
+
+    #[test]
+    fn subscribe_resource_usage_small_state() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        let other = Address::generate(c.env);
+        c.token_admin.mint(&other, &(PRICE * 2));
+
+        let usage = measure(&env, || {
+            c.client.subscribe(&other, &plan_id);
+        });
+        assert_within_ceiling("subscribe (small state)", &usage);
+    }
+
+    #[test]
+    fn subscribe_resource_usage_with_100_existing_subscriptions() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        fill_subscriptions(&c, plan_id, 100);
+
+        let other = Address::generate(c.env);
+        c.token_admin.mint(&other, &(PRICE * 2));
+
+        let usage = measure(&env, || {
+            c.client.subscribe(&other, &plan_id);
+        });
+        assert_within_ceiling("subscribe (100 existing subscriptions)", &usage);
+    }
+
+    #[test]
+    fn charge_resource_usage_small_state() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+        super::advance(c.env, PERIOD);
+
+        let usage = measure(&env, || {
+            c.client.charge(&sub_id);
+        });
+        assert_within_ceiling("charge (small state)", &usage);
+    }
+
+    #[test]
+    fn charge_resource_usage_with_100_existing_subscriptions() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        fill_subscriptions(&c, plan_id, 100);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+        super::advance(c.env, PERIOD);
+
+        let usage = measure(&env, || {
+            c.client.charge(&sub_id);
+        });
+        assert_within_ceiling("charge (100 existing subscriptions)", &usage);
+    }
+
+    #[test]
+    fn cancel_resource_usage_small_state() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+        let usage = measure(&env, || {
+            c.client.cancel(&sub_id);
+        });
+        assert_within_ceiling("cancel (small state)", &usage);
+    }
+
+    #[test]
+    fn cancel_resource_usage_with_100_existing_subscriptions() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        fill_subscriptions(&c, plan_id, 100);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+        let usage = measure(&env, || {
+            c.client.cancel(&sub_id);
+        });
+        assert_within_ceiling("cancel (100 existing subscriptions)", &usage);
     }
 }

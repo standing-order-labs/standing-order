@@ -78,4 +78,46 @@ describe("loadConfig", () => {
       /Missing required environment variable KEEPER_SECRET/,
     );
   });
+
+  it("defaults FEE_STROOPS and TX_TIMEOUT_SECONDS when unset", () => {
+    const cfg = loadConfig(baseEnv());
+    assert.equal(cfg.feeStroops, 100);
+    assert.equal(cfg.txTimeoutSeconds, 30);
+  });
+
+  it("accepts valid explicit FEE_STROOPS and TX_TIMEOUT_SECONDS", () => {
+    const cfg = loadConfig(baseEnv({ FEE_STROOPS: "5000", TX_TIMEOUT_SECONDS: "120" }));
+    assert.equal(cfg.feeStroops, 5000);
+    assert.equal(cfg.txTimeoutSeconds, 120);
+  });
+
+  it("rejects a non-positive FEE_STROOPS and names the variable", () => {
+    assert.throws(
+      () => loadConfig(baseEnv({ FEE_STROOPS: "0" })),
+      (err: Error) => {
+        assert.match(err.message, /FEE_STROOPS/);
+        return true;
+      },
+    );
+  });
+
+  it("rejects a non-integer TX_TIMEOUT_SECONDS and names the variable", () => {
+    assert.throws(
+      () => loadConfig(baseEnv({ TX_TIMEOUT_SECONDS: "12.5" })),
+      (err: Error) => {
+        assert.match(err.message, /TX_TIMEOUT_SECONDS/);
+        return true;
+      },
+    );
+  });
+
+  it("rejects a non-numeric FEE_STROOPS and names the variable", () => {
+    assert.throws(
+      () => loadConfig(baseEnv({ FEE_STROOPS: "not-a-number" })),
+      (err: Error) => {
+        assert.match(err.message, /FEE_STROOPS/);
+        return true;
+      },
+    );
+  });
 });
