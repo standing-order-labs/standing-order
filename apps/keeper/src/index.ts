@@ -1,4 +1,4 @@
-import { StellarChain, type KeeperChain } from "./chain.js";
+import { StellarChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
 import { loadConfig } from "./config.js";
 import { reconcile, tick } from "./keeper.js";
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   });
 
   if (flags.reconcile) {
-    await reconcile(chain as StellarChain & KeeperChain & { subscriptionCount(): Promise<bigint> }, state, logger);
+    await reconcile(chain, state, logger);
     await saveState(flags.statePath, state);
   }
 

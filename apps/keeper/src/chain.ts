@@ -171,6 +171,10 @@ export class StellarChain implements KeeperChain {
     return res.sequence;
   }
 
+  async subscriptionCount(): Promise<bigint> {
+    return this.read<bigint>("subscription_count");
+  }
+
   async getEvents(fromLedger: number, toLedger: number): Promise<EventPage> {
     if (toLedger < fromLedger) {
       return { events: [], latestLedger: await this.latestLedger() };
