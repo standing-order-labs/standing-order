@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { loadConfig } from "./config.js";
+import {
+  DEFAULT_RPC_MAX_ATTEMPTS,
+  DEFAULT_RPC_RETRY_BASE_DELAY_MS,
+  DEFAULT_RPC_RETRY_MAX_DELAY_MS,
+  loadConfig,
+} from "./config.js";
 
 const VALID_CONTRACT_ID = "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW";
 const VALID_SECRET = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
@@ -76,6 +81,41 @@ describe("loadConfig", () => {
     assert.throws(
       () => loadConfig(baseEnv({ KEEPER_SECRET: "" })),
       /Missing required environment variable KEEPER_SECRET/,
+    );
+  });
+
+  it("uses documented retry defaults when retry env vars are omitted", () => {
+    const cfg = loadConfig(baseEnv());
+    assert.equal(cfg.rpcMaxAttempts, DEFAULT_RPC_MAX_ATTEMPTS);
+    assert.equal(cfg.rpcRetryBaseDelayMs, DEFAULT_RPC_RETRY_BASE_DELAY_MS);
+    assert.equal(cfg.rpcRetryMaxDelayMs, DEFAULT_RPC_RETRY_MAX_DELAY_MS);
+  });
+
+  it("parses custom retry settings and rejects invalid bounds", () => {
+    const cfg = loadConfig(
+      baseEnv({
+        RPC_MAX_ATTEMPTS: "6",
+        RPC_RETRY_BASE_DELAY_MS: "200",
+        RPC_RETRY_MAX_DELAY_MS: "2000",
+      }),
+    );
+    assert.equal(cfg.rpcMaxAttempts, 6);
+    assert.equal(cfg.rpcRetryBaseDelayMs, 200);
+    assert.equal(cfg.rpcRetryMaxDelayMs, 2000);
+
+    assert.throws(
+      () => loadConfig(baseEnv({ RPC_MAX_ATTEMPTS: "0" })),
+      /RPC_MAX_ATTEMPTS must be a positive integer/,
+    );
+    assert.throws(
+      () =>
+        loadConfig(
+          baseEnv({
+            RPC_RETRY_BASE_DELAY_MS: "1000",
+            RPC_RETRY_MAX_DELAY_MS: "500",
+          }),
+        ),
+      /RPC_RETRY_MAX_DELAY_MS \(500\) must be >= RPC_RETRY_BASE_DELAY_MS \(1000\)/,
     );
   });
 });
