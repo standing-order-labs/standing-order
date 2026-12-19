@@ -4,7 +4,7 @@ import { loadConfig } from "./config.js";
 import { reconcile, tick } from "./keeper.js";
 import { logger } from "./logger.js";
 import { loadState, saveState } from "./state.js";
-import { errorMessage, sleep } from "./util.js";
+import { errorMessage, jitteredDelay, sleep } from "./util.js";
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
     if (flags.once || stopping) {
       break;
     }
-    await sleep(cfg.pollIntervalMs);
+    await sleep(jitteredDelay(cfg.pollIntervalMs, cfg.pollJitterPercent));
   } while (!stopping);
 
   await saveState(flags.statePath, state).catch(() => undefined);

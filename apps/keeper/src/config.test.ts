@@ -78,4 +78,29 @@ describe("loadConfig", () => {
       /Missing required environment variable KEEPER_SECRET/,
     );
   });
+
+  it("defaults POLL_JITTER_PERCENT to 0", () => {
+    assert.equal(loadConfig(baseEnv()).pollJitterPercent, 0);
+  });
+
+  it("accepts POLL_JITTER_PERCENT across the allowed range", () => {
+    for (const value of [0, 25, 50]) {
+      assert.equal(
+        loadConfig(baseEnv({ POLL_JITTER_PERCENT: String(value) })).pollJitterPercent,
+        value,
+      );
+    }
+  });
+
+  it("rejects an out-of-range or non-integer POLL_JITTER_PERCENT, naming the variable", () => {
+    for (const value of ["-1", "51", "1.5", "abc"]) {
+      assert.throws(
+        () => loadConfig(baseEnv({ POLL_JITTER_PERCENT: value })),
+        (err: Error) => {
+          assert.match(err.message, /POLL_JITTER_PERCENT/);
+          return true;
+        },
+      );
+    }
+  });
 });

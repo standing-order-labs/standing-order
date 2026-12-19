@@ -6,6 +6,7 @@ export interface Config {
   contractId: string;
   keeperSecret: string;
   pollIntervalMs: number;
+  pollJitterPercent: number;
   maxChargesPerTick: number;
   dryRun: boolean;
 }
@@ -30,6 +31,24 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   return parsed;
 }
 
+function intInRange(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}, got "${raw}"`);
+  }
+  return parsed;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const contractId = required(env, "CONTRACT_ID");
   if (!StrKey.isValidContract(contractId)) {
@@ -47,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     contractId,
     keeperSecret,
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
+    pollJitterPercent: intInRange(env, "POLL_JITTER_PERCENT", 0, 50, 0),
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
   };
