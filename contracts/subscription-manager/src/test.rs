@@ -110,6 +110,30 @@ fn create_plan_stores_plan() {
 }
 
 #[test]
+fn create_plan_emits_plan_created() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+
+    let plan_id = c
+        .client
+        .create_plan(&c.merchant, &c.token.address, &PRICE, &PERIOD);
+
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::PlanCreated {
+            plan_id,
+            merchant: c.merchant.clone(),
+            token: c.token.address.clone(),
+            amount: PRICE,
+            period: PERIOD,
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+}
+
+#[test]
 fn plan_ids_increment() {
     let env = Env::default();
     let c = setup(&env);
@@ -241,6 +265,19 @@ fn deactivate_plan_marks_inactive_and_blocks_new_subscribers() {
     );
 }
 
+#[test]
+fn deactivate_plan_emits_plan_deactivated() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    c.client.deactivate_plan(&plan_id);
+
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(&c, &events::PlanDeactivated { plan_id }));
+    assert_eq!(manager_events(&c), expected);
+}
+
 // ------------------------------------------------------------- subscribing
 
 #[test]
@@ -263,6 +300,26 @@ fn subscribe_pays_first_period_immediately() {
     assert_eq!(sub.charges, 1);
     assert_eq!(sub.next_charge, START + PERIOD);
     assert_eq!(sub.status, SubscriptionStatus::Active);
+}
+
+#[test]
+fn subscribe_emits_subscribed() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::Subscribed {
+            sub_id,
+            plan_id,
+            subscriber: c.subscriber.clone(),
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
 }
 
 #[test]
@@ -428,6 +485,29 @@ fn charge_after_period_pays_merchant_and_advances_schedule() {
     assert_eq!(sub.charges, 2);
     assert_eq!(sub.next_charge, START + 2 * PERIOD);
     assert!(!c.client.is_due(&sub_id));
+}
+
+#[test]
+fn charge_emits_charged() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::Charged {
+            sub_id,
+            amount: PRICE,
+            charges: 2,
+            next_charge: START + 2 * PERIOD,
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
 }
 
 #[test]
@@ -1065,6 +1145,20 @@ fn cancel_stops_future_charges() {
         c.client.try_charge(&sub_id),
         Err(Ok(Error::SubscriptionNotActive))
     );
+}
+
+#[test]
+fn cancel_emits_cancelled() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    c.client.cancel(&sub_id);
+
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(&c, &events::Cancelled { sub_id }));
+    assert_eq!(manager_events(&c), expected);
 }
 
 #[test]
