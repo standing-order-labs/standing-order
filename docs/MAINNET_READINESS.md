@@ -2,11 +2,11 @@
 
 **Status:** unaudited and testnet only. Standing Order has not been audited, there is no mainnet deployment, and it must not hold real funds. See [SECURITY.md](../SECURITY.md) and [THREAT_MODEL.md](THREAT_MODEL.md).
 
-This is the gate between the current testnet releases and a mainnet deployment. A box is only checked when the linked evidence exists: a report, a transaction, a WASM hash, a dashboard or a runbook. Items that no document, issue or script covers yet are marked **not yet planned**, so they stay visible instead of being forgotten.
+Keep each item open until the release record links to evidence or a written risk acceptance. A tracking issue records planned work. Completion needs a report, transaction, WASM hash, dashboard or runbook. Items marked **not yet planned** have no tracking issue or implementation plan linked here.
 
 ## Audit
 
-- [ ] External security audit of the contract and the keeper by an independent firm, with the report published ([ROADMAP.md](ROADMAP.md) v1.0; no issue yet - **not yet planned**)
+- [ ] External security audit of the contract and the keeper by an independent firm, with the report published ([ROADMAP.md](ROADMAP.md) v1.0)
 - [ ] Every audit finding fixed or accepted in writing (**not yet planned**)
 - [ ] Panic paths reviewed and avoidable panics replaced with typed errors ([#153](https://github.com/standing-order-labs/standing-order/issues/153))
 - [ ] Pagination fuzzed with arbitrary start and limit values ([#154](https://github.com/standing-order-labs/standing-order/issues/154))
@@ -26,8 +26,8 @@ This is the gate between the current testnet releases and a mainnet deployment. 
 
 ## Initialization
 
-- [ ] `init_admin` runs in the same step as the deployment, so nobody else can claim admin ([deployments/testnet.md](deployments/testnet.md), [RELEASING.md](RELEASING.md) step 7)
-- [ ] Admin setup moves into a contract constructor ([#112](https://github.com/standing-order-labs/standing-order/issues/112)); until then this stays open as [THREAT_MODEL.md](THREAT_MODEL.md) item 6
+- [ ] The testnet rehearsal records both deployment and `init_admin` transactions and verifies the intended admin ([deployments/testnet.md](deployments/testnet.md), [RELEASING.md](RELEASING.md) step 7).
+- [ ] Admin setup is atomic with deployment ([#112](https://github.com/standing-order-labs/standing-order/issues/112)). The current procedure calls `init_admin` separately, leaving [risk 6](THREAT_MODEL.md) open even if that call follows deployment immediately.
 - [ ] Every payment token is allow-listed with `allow_token` before any plan is created ([deployments/testnet.md](deployments/testnet.md))
 - [ ] `get_admin` and the allowed tokens are read back and recorded after setup ([deployments/testnet.md](deployments/testnet.md))
 - [ ] The one-command setup ([testnet-setup.sh](../scripts/testnet-setup.sh)) is reviewed against the manual steps ([deployments/testnet.md](deployments/testnet.md))
@@ -54,7 +54,7 @@ This is the gate between the current testnet releases and a mainnet deployment. 
 - [ ] Failed charges are recorded durably and repeated failures alert ([#110](https://github.com/standing-order-labs/standing-order/issues/110), [#175](https://github.com/standing-order-labs/standing-order/issues/175))
 - [ ] A keeper operations runbook exists ([#122](https://github.com/standing-order-labs/standing-order/issues/122))
 - [ ] Contract events are indexed and alerted on ([EVENT_SCHEMA.md](EVENT_SCHEMA.md))
-- [ ] Pause, admin transfer and other admin actions are observable; they emit no events today (**not yet planned**, see [events.rs](../contracts/subscription-manager/src/events.rs))
+- [ ] Alerts cover `TokenAllowed` and `TokenDisallowed`. Pause, unpause and admin transfers also need monitoring because they currently emit no events (**not yet planned**, see [events.rs](../contracts/subscription-manager/src/events.rs)).
 
 ## Incident response
 
@@ -63,16 +63,16 @@ This is the gate between the current testnet releases and a mainnet deployment. 
 - [ ] The keeper finishes its in-flight charge before shutting down ([#155](https://github.com/standing-order-labs/standing-order/issues/155))
 - [ ] Private vulnerability reports are monitored ([SECURITY.md](../SECURITY.md))
 
-## Accepted risks to revisit before mainnet
+## Risks to revisit before mainnet
 
-[THREAT_MODEL.md](THREAT_MODEL.md) lists risks that are accepted for testnet. Each needs an explicit decision before mainnet:
+Record a decision for each open, accepted or client-side risk below. The item numbers refer to [THREAT_MODEL.md](THREAT_MODEL.md).
 
 | Risk | Decision needed |
 | --- | --- |
-| Item 3: allowance outlives a cancellation | Client guidance exists in [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md); decide whether wallets must revoke |
+| Item 3: allowance outlives a cancellation | Define when wallets should revoke the [shared allowance](ALLOWANCE_REVOCATION.md) and how they check for other active subscriptions first |
 | Item 6: admin initialization front-running | Close it with [#112](https://github.com/standing-order-labs/standing-order/issues/112), or accept it in writing |
 | Item 7: admin key compromise | Choose the multisig setup |
-| Item 11: timestamp manipulation | Accept, given the one-hour minimum period |
+| Item 11: timestamp manipulation | Review the one-hour minimum period and document whether the remaining timestamp risk is acceptable |
 | Item 13: stolen merchant key | Decide whether subscribers get a transfer notice |
 | Item 14: subscribers pay a merchant they did not choose | Decide what wallets must show |
 | Plan transfer has no time lock ([ADR 0009](adr/0009-two-step-plan-transfer.md)) | Decide whether a delay is needed |
