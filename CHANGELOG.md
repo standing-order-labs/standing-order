@@ -19,6 +19,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 - `create_plan` rejects periods longer than `MAX_PERIOD_SECS` (ten 365-day years, 315,360,000 seconds) with `InvalidPeriod`. Existing plans are not affected (`#149`).
 - A corrupt keeper state file now fails with an error that names the file and suggests deleting it, instead of a bare JSON parse error (`#70`).
+- The keeper no longer moves its event cursor past the ledgers it scanned, so events from ledgers that close during a pass are ingested on the next pass instead of being skipped.
 
 ## [0.2.0] - 2026-12-08
 

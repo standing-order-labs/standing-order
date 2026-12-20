@@ -21,6 +21,7 @@ function mkCfg(over: { maxChargesPerTick?: number; dryRun?: boolean } = {}) {
 /** Fake chain: scripted events per ledger, scripted due set, records charges. */
 class FakeChain implements KeeperChain {
   latest = 0;
+  reportedLatest?: number;
   events: KeeperEvent[] = [];
   due = new Set<string>();
   failIsDue = new Set<string>();
@@ -41,7 +42,7 @@ class FakeChain implements KeeperChain {
       seen.add(e.id);
       return true;
     });
-    return { events, latestLedger: this.latest };
+    return { events, latestLedger: this.reportedLatest ?? this.latest };
   }
   async isDue(subId: bigint): Promise<boolean> {
     const id = subId.toString();
@@ -263,6 +264,23 @@ describe("keeper cursor persistence & recovery", () => {
     assert.deepEqual(state.candidates, ["7"]);
     assert.equal(state.cursor, 100_000);
     assert.deepEqual(chain.charged, ["7"]);
+  });
+
+  it("does not skip events when the chain tip moves during a pass", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.reportedLatest = 105;
+    chain.events = [ev("late", 102, "subscribed", 9n, 1n)];
+    const state: KeeperState = { ...EMPTY_STATE };
+
+    await tick(chain, state, mkCfg(), silent);
+    assert.equal(state.cursor, 100);
+    assert.deepEqual(state.candidates, []);
+
+    chain.latest = 105;
+    const res = await tick(chain, state, mkCfg(), silent);
+    assert.equal(res.events, 1);
+    assert.deepEqual(state.candidates, ["9"]);
   });
 
   it("bootstrap scan on missing cursor uses backfill window", async () => {

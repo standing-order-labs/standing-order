@@ -144,7 +144,7 @@ async function ingestEvents(
     applyEvent(state, ev);
     applied++;
   }
-  state.cursor = page.latestLedger;
+  state.cursor = Math.min(page.latestLedger, latest);
   state.lastEventId = sorted.length > 0 ? sorted[sorted.length - 1]!.id : null;
   result.events = applied;
   if (applied > 0) {
