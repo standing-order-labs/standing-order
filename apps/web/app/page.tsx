@@ -2,6 +2,7 @@ import { ContractCard } from "../components/ContractCard";
 import { HowItWorks } from "../components/HowItWorks";
 import { SiteFooter } from "../components/SiteFooter";
 import { StatusBanner } from "../components/StatusBanner";
+import { TokenAllowlistCheck } from "../components/TokenAllowlistCheck";
 import { getSiteConfig } from "../lib/config";
 
 export default function HomePage() {
@@ -18,6 +19,7 @@ export default function HomePage() {
         </p>
         <ContractCard config={config} />
         <HowItWorks />
+        <TokenAllowlistCheck />
         <p>
           <a href="/try-it">Set up a testnet wallet to try it →</a>
         </p>
