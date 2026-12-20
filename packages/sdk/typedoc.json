@@ -1,0 +1,11 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["src/index.ts"],
+  "out": "docs/api",
+  "name": "Standing Order SDK",
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "readme": "README.md",
+  "cleanOutputDir": true,
+  "githubPages": false
+}

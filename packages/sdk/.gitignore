@@ -1,0 +1,5 @@
+dist/
+docs/api/
+release-artifacts/
+*.tgz
+node_modules/
