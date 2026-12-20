@@ -3502,3 +3502,191 @@ mod schedule {
         assert_eq!(sub.next_charge, u64::MAX);
     }
 }
+
+// ------------------------------------------------------- sequence properties
+
+/// #144: random sequences of subscribe, charge, cancel and time advances for
+/// several users keep every invariant after every step. Complements
+/// `schedule::prop_contract_schedule_is_monotonic`, which drives one
+/// subscription with charges only.
+mod sequences {
+    extern crate std;
+
+    use proptest::prelude::*;
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+    use std::{vec, vec::Vec as StdVec};
+
+    use super::{advance, allow_test_token, setup, Ctx, APPROVE_UNTIL, PERIOD, PRICE};
+    use crate::{Subscription, MIN_PERIOD_SECS};
+
+    const USERS: usize = 3;
+    const PLANS: usize = 2;
+    /// What each subscriber is minted. Allowances are drawn below this, so
+    /// some charges fail for lack of allowance and others for lack of funds.
+    const MINTED: i128 = 6 * PRICE;
+
+    #[derive(Clone, Debug)]
+    enum Op {
+        Subscribe {
+            user: usize,
+            plan: usize,
+        },
+        /// Charge the n-th subscription created so far (modulo the count).
+        Charge(usize),
+        Cancel(usize),
+        Advance(u64),
+    }
+
+    fn op() -> impl Strategy<Value = Op> {
+        prop_oneof![
+            3 => (0..USERS, 0..PLANS).prop_map(|(user, plan)| Op::Subscribe { user, plan }),
+            4 => any::<usize>().prop_map(Op::Charge),
+            1 => any::<usize>().prop_map(Op::Cancel),
+            3 => (0..(2 * PERIOD)).prop_map(Op::Advance),
+        ]
+    }
+
+    /// Everything an operation could change, read back from the contract and
+    /// the token.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Snapshot {
+        subs: StdVec<Subscription>,
+        balances: StdVec<i128>,
+        sub_count: u64,
+        active_per_plan: StdVec<u32>,
+    }
+
+    struct World<'a> {
+        c: Ctx<'a>,
+        users: StdVec<Address>,
+        /// Every address that can hold the token: users, merchants, contract.
+        holders: StdVec<Address>,
+        plans: StdVec<u64>,
+        subs: StdVec<u64>,
+        supply: i128,
+    }
+
+    impl World<'_> {
+        fn snapshot(&self) -> Snapshot {
+            Snapshot {
+                subs: self
+                    .subs
+                    .iter()
+                    .map(|id| self.c.client.get_subscription(id))
+                    .collect(),
+                balances: self
+                    .holders
+                    .iter()
+                    .map(|a| self.c.token.balance(a))
+                    .collect(),
+                sub_count: self.c.client.subscription_count(),
+                active_per_plan: self
+                    .plans
+                    .iter()
+                    .map(|p| self.c.client.active_subscriber_count(p))
+                    .collect(),
+            }
+        }
+    }
+
+    fn world<'a>(env: &'a Env, periods: [u64; PLANS], allowances: [i128; USERS]) -> World<'a> {
+        let c = setup(env);
+        allow_test_token(&c);
+        // `setup` funds its own subscriber; that account is a holder too.
+        let mut holders = vec![c.subscriber.clone(), c.contract_id.clone()];
+        let mut users = StdVec::new();
+        for allowance in allowances {
+            let user = Address::generate(env);
+            c.token_admin.mint(&user, &MINTED);
+            c.token
+                .approve(&user, &c.contract_id, &allowance, &APPROVE_UNTIL);
+            holders.push(user.clone());
+            users.push(user);
+        }
+        let mut plans = StdVec::new();
+        for (i, period) in periods.into_iter().enumerate() {
+            let merchant = Address::generate(env);
+            holders.push(merchant.clone());
+            // Different prices per plan, so a mix-up between plans shows up in balances.
+            let amount = PRICE * (i as i128 + 1);
+            plans.push(
+                c.client
+                    .create_plan(&merchant, &c.token.address, &amount, &period),
+            );
+        }
+        let supply = holders.iter().map(|a| c.token.balance(a)).sum();
+        World {
+            c,
+            users,
+            holders,
+            plans,
+            subs: StdVec::new(),
+            supply,
+        }
+    }
+
+    proptest! {
+        // Each case runs a fresh Env with up to 24 contract calls; keep the
+        // count low so CI stays fast. PROPTEST_CASES overrides it.
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        #[test]
+        fn prop_random_sequences_keep_invariants(
+            periods in [MIN_PERIOD_SECS..=PERIOD, MIN_PERIOD_SECS..=PERIOD],
+            allowances in [0..=MINTED + PRICE, 0..=MINTED + PRICE, 0..=MINTED + PRICE],
+            ops in prop::collection::vec(op(), 1..24),
+        ) {
+            let env = Env::default();
+            let mut w = world(&env, periods, allowances);
+
+            for op in ops {
+                let before = w.snapshot();
+                let ok = match op {
+                    Op::Subscribe { user, plan } => {
+                        match w.c.client.try_subscribe(&w.users[user], &w.plans[plan]) {
+                            Ok(Ok(id)) => {
+                                prop_assert!(!w.subs.contains(&id), "subscription ids are never reused");
+                                w.subs.push(id);
+                                true
+                            }
+                            _ => false,
+                        }
+                    }
+                    Op::Charge(n) if !w.subs.is_empty() => {
+                        let id = w.subs[n % w.subs.len()];
+                        matches!(w.c.client.try_charge(&id), Ok(Ok(())))
+                    }
+                    Op::Cancel(n) if !w.subs.is_empty() => {
+                        let id = w.subs[n % w.subs.len()];
+                        matches!(w.c.client.try_cancel(&id), Ok(Ok(())))
+                    }
+                    Op::Advance(secs) => {
+                        advance(&env, secs);
+                        true
+                    }
+                    // Charge or cancel before anything exists: nothing to do.
+                    _ => continue,
+                };
+                let after = w.snapshot();
+
+                // Token supply is conserved and nobody goes negative.
+                let total: i128 = after.balances.iter().sum();
+                prop_assert_eq!(total, w.supply);
+                prop_assert!(after.balances.iter().all(|b| *b >= 0));
+
+                // Schedules and charge counts never move backwards.
+                for (old, new) in before.subs.iter().zip(after.subs.iter()) {
+                    prop_assert!(new.next_charge >= old.next_charge);
+                    prop_assert!(new.charges >= old.charges);
+                    prop_assert_eq!(&new.subscriber, &old.subscriber);
+                    prop_assert_eq!(new.plan_id, old.plan_id);
+                }
+
+                // A failed call leaves everything exactly as it was.
+                if !ok {
+                    prop_assert_eq!(&after, &before);
+                }
+            }
+        }
+    }
+}
