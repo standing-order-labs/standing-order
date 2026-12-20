@@ -175,51 +175,43 @@ export class StellarChain implements KeeperChain {
     if (toLedger < fromLedger) {
       return { events: [], latestLedger: await this.latestLedger() };
     }
-    const filters: rpc.Api.EventFilter[] = [
-      {
-        type: "contract",
-        contractIds: [this.contractId],
-        topics: [[nativeToScVal("subscribed", { type: "symbol" }).toXDR("base64")]],
-      },
-    ];
-    // Use separate filters per event name so we don't accidentally filter out
-    // events without a shared topic structure.
-    filters.length = 0;
-    for (const name of EVENT_NAMES) {
-      filters.push({
-        type: "contract",
-        contractIds: [this.contractId],
-        topics: [[nativeToScVal(name, { type: "symbol" }).toXDR("base64")]],
-      });
-    }
-
-    const out: KeeperEvent[] = [];
-    let cursor: string | undefined;
+    const filters: rpc.Api.EventFilter[] = [{
+      type: "contract",
+      contractIds: [this.contractId],
+      topics: EVENT_NAMES.map((name) => [
+        nativeToScVal(name, { type: "symbol" }).toXDR("base64"),
+        "**",
+      ]),
+    }];
+    const events = new Map<string, KeeperEvent>();
+    const scanLimit = 10_000;
+    const limit = 200;
     let latest = toLedger;
-    // Paginate until the RPC stops returning a cursor. getEvents accepts
-    // either { startLedger, endLedger } or { cursor } — never both — so the
-    // request is built conditionally.
-    for (;;) {
-      const req: rpc.Server.GetEventsRequest = cursor
-        ? { filters, cursor, limit: 200 }
-        : { filters, startLedger: fromLedger, endLedger: toLedger, limit: 200 };
-      const page = await this.server.getEvents(req);
-      latest = page.latestLedger ?? latest;
-      for (const raw of page.events) {
-        const ev = toKeeperEvent(raw.id, raw.ledger, raw.topic as xdr.ScVal[]);
-        if (ev) out.push(ev);
+    for (let startLedger = fromLedger; startLedger <= toLedger; startLedger += scanLimit) {
+      const endLedger = Math.min(startLedger + scanLimit, toLedger + 1);
+      let cursor: string | undefined;
+      for (;;) {
+        const req: rpc.Api.GetEventsRequest = cursor
+          ? { filters, cursor, limit }
+          : { filters, startLedger, endLedger, limit };
+        const page = await this.server.getEvents(req);
+        latest = page.latestLedger;
+        for (const raw of page.events) {
+          if (raw.ledger < startLedger || raw.ledger >= endLedger || events.has(raw.id)) continue;
+          const ev = toKeeperEvent(raw.id, raw.ledger, raw.topic as xdr.ScVal[]);
+          if (ev) events.set(raw.id, ev);
+        }
+        if (page.events.length < limit || page.events[page.events.length - 1]!.ledger >= endLedger) {
+          break;
+        }
+        if (!page.cursor || page.cursor === cursor) {
+          throw new Error("getEvents returned a full page without advancing the cursor");
+        }
+        cursor = page.cursor;
       }
-      if (!page.cursor || page.events.length === 0) break;
-      cursor = page.cursor;
+      if (latest < endLedger - 1) break;
     }
-    // Deduplicate within the page (in case pagination overlaps).
-    const seen = new Set<string>();
-    const deduped = out.filter((e) => {
-      if (seen.has(e.id)) return false;
-      seen.add(e.id);
-      return true;
-    });
-    return { events: deduped, latestLedger: latest };
+    return { events: [...events.values()], latestLedger: latest };
   }
 
   async isDue(subId: bigint): Promise<boolean> {

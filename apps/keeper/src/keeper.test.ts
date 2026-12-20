@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 
-import type { EventPage, KeeperChain, KeeperEvent } from "./chain.js";
+import { nativeToScVal, type rpc } from "@stellar/stellar-sdk";
+import { StellarChain, type EventPage, type KeeperChain, type KeeperEvent } from "./chain.js";
 import type { Logger } from "./logger.js";
 import { tick } from "./keeper.js";
 import { EMPTY_STATE, applyEvent, loadState, saveState, type KeeperState } from "./state.js";
@@ -281,6 +282,53 @@ describe("keeper cursor persistence & recovery", () => {
     const res = await tick(chain, state, mkCfg(), silent);
     assert.equal(res.events, 1);
     assert.deepEqual(state.candidates, ["9"]);
+  });
+
+  it("scans the last ledger after an empty RPC window and bounds cursor pages", async () => {
+    const topic = [
+      nativeToScVal("subscribed", { type: "symbol" }),
+      nativeToScVal(9n, { type: "u64" }),
+      nativeToScVal(1n, { type: "u64" }),
+    ];
+    const requests: rpc.Api.GetEventsRequest[] = [];
+    const server = {
+      async getEvents(req: rpc.Api.GetEventsRequest) {
+        requests.push(req);
+        if (req.startLedger === 1) {
+          return { events: [], latestLedger: 10_005, cursor: "empty" };
+        }
+        if (req.cursor === "more") {
+          return {
+            events: [
+              { id: "last", ledger: 10_001, topic },
+              { id: "later", ledger: 10_002, topic },
+            ],
+            latestLedger: 10_005,
+            cursor: "done",
+          };
+        }
+        const events = Array.from({ length: req.limit! }, (_, id) => ({
+          id: String(id), ledger: 10_001, topic,
+        }));
+        return { events, latestLedger: 10_005, cursor: "more" };
+      },
+    };
+    const chain: StellarChain = Object.create(StellarChain.prototype, {
+      server: { value: server },
+      contractId: { value: "test" },
+    });
+
+    const page = await chain.getEvents(1, 10_001);
+    assert.deepEqual(
+      requests.map(({ startLedger, endLedger, cursor }) => [startLedger, endLedger, cursor]),
+      [[1, 10_001, undefined], [10_001, 10_002, undefined], [undefined, undefined, "more"]],
+    );
+    assert.ok(requests[0]!.filters[0]!.topics?.some(([name, tail]) =>
+      name === topic[0]!.toXDR("base64") && tail === "**"
+    ));
+    assert.equal(page.events.length, requests[1]!.limit! + 1);
+    assert.equal(page.events.at(-1)?.id, "last");
+    assert.equal(page.events.at(-1)?.subId, 9n);
   });
 
   it("bootstrap scan on missing cursor uses backfill window", async () => {
