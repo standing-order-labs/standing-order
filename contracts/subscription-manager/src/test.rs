@@ -2521,6 +2521,46 @@ fn list_limits_are_not_capped() {
 // ---------------------------------------------------------- token allow-list
 
 #[test]
+fn allow_list_events_include_token_address_and_failed_calls_emit_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    c.client.init_admin(&Address::generate(&env));
+    let token = c.token.address.clone();
+
+    // `manager_events` holds only the last contract call's events, so each
+    // check below is about the call just before it.
+    c.client.allow_token(&token);
+    let allowed = emitted(
+        &c,
+        &events::TokenAllowed {
+            token: token.clone(),
+        },
+    );
+    assert_eq!(manager_events(&c), vec![&env, allowed]);
+
+    assert_eq!(
+        c.client.try_allow_token(&token),
+        Err(Ok(Error::TokenAlreadyAllowed))
+    );
+    assert!(manager_events(&c).events().is_empty());
+
+    c.client.disallow_token(&token);
+    let disallowed = emitted(
+        &c,
+        &events::TokenDisallowed {
+            token: token.clone(),
+        },
+    );
+    assert_eq!(manager_events(&c), vec![&env, disallowed]);
+
+    assert_eq!(
+        c.client.try_disallow_token(&token),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert!(manager_events(&c).events().is_empty());
+}
+
+#[test]
 fn create_plan_rejects_tokens_not_on_the_allow_list() {
     let env = Env::default();
     let c = setup(&env);
