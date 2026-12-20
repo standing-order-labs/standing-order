@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test lib/*.test.mjs"
+    "test": "node --test lib/*.test.mjs",
+    "a11y": "node scripts/axe-check.mjs"
   },
   "dependencies": {
     "next": "^16.5.1",
@@ -16,6 +17,7 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
+    "@axe-core/cli": "^4.10.2",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
