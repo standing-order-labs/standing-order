@@ -9,10 +9,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for components, storage and the authoriza
 
 ## Create a plan and subscribe
 
-A merchant creates a plan, then a subscriber joins it. `subscribe_with_approval` grants the allowance for
-future charges and subscribes under one authorization; with plain `subscribe` the client approves the token
-separately. The first period is paid immediately with a direct token `transfer`, unless the plan has a free
-trial. The allowance only covers later `charge` calls.
+Plans start without a trial. The merchant can set one before a subscriber joins.
+Without a trial, the subscriber pays the first period immediately by `transfer`.
+
+`subscribe_with_approval` sets the token allowance and subscribes in one call.
+Plain `subscribe` leaves the allowance alone. A separate `approve` is needed
+only if the allowance is missing, expired or insufficient. Each
+approval replaces the allowance shared by this subscriber's plans on the
+same token and contract.
 
 ```mermaid
 sequenceDiagram
@@ -24,15 +28,22 @@ sequenceDiagram
 
     M->>C: create_plan(merchant, token, amount, period)
     Note over C: Merchant auth, allow-listed token, positive amount, valid period
+    Note over C: Emit PlanCreated
     C-->>M: plan_id
-    Note over M,C: PlanCreated
+
+    opt Free trial
+        M->>C: set_trial_period(plan_id, trial_period)
+        Note over C: Emit TrialPeriodSet
+    end
 
     alt subscribe_with_approval
         S->>C: subscribe_with_approval(subscriber, plan_id, allowance, live_until_ledger)
         Note over C: Active plan, no duplicate active subscription, free slot
         C->>T: approve(subscriber, contract, allowance, live_until_ledger)
-    else approve, then subscribe
-        S->>T: approve(subscriber, contract, allowance, live_until_ledger)
+    else subscribe
+        opt Allowance needs updating
+            S->>T: approve(subscriber, contract, allowance, live_until_ledger)
+        end
         S->>C: subscribe(subscriber, plan_id)
         Note over C: Active plan, no duplicate active subscription, free slot
     end
@@ -43,15 +54,20 @@ sequenceDiagram
         Note over C: No transfer now, the first charge is due when the trial ends
     end
 
+    Note over C: Store subscription and emit Subscribed
     C-->>S: sub_id
-    Note over S,C: Subscribed
 ```
 
 ## Charge
 
-`charge` is permissionless: a keeper, the merchant or the subscriber can call it once the subscription is
-due. The contract pulls the period amount from the subscriber's allowance and pays the merchant directly;
-the plan, destination and amount are fixed by stored state, not by the caller.
+Anyone can call `charge` once a payment is due. The contract reads the
+amount and current merchant from the plan. A plan transfer can therefore
+change who receives the next payment.
+
+The contract computes the next due time before moving funds. It adds one
+period to the previous due time if that lands in the future. Otherwise it
+uses the current ledger timestamp plus one period. A late call collects
+only one payment.
 
 ```mermaid
 sequenceDiagram
@@ -61,27 +77,31 @@ sequenceDiagram
     participant T as SEP-41 token
 
     K->>C: charge(sub_id)
-    Note over C: Permissionless. Active subscription on an active plan, and a due charge
+    Note over C: Check plan, subscription and due time
+    Note over C: Compute next due time or return ScheduleOverflow
     C->>T: transfer_from(contract, subscriber, merchant, amount)
 
     alt token call succeeds
-        C->>C: next_charge = next schedule, charges + 1
+        C->>C: Store next_charge and increment charges
+        Note over C: Emit Charged
         C-->>K: ()
-        Note over C: Charged
     else token call fails
         C-->>K: PaymentFailed
         Note over C: No subscription state changes
     end
 ```
 
-`charge_many(sub_ids)` runs the same flow for up to 25 ids, skips the ones that fail and returns one
-`ChargeManyResult` per supplied id.
+`charge_many(sub_ids)` accepts up to 25 IDs. It returns one `ChargeManyResult`
+per ID in input order. If one item fails, the contract continues with the next.
+A larger batch returns `BatchTooLarge` before any charge.
 
 ## Cancel
 
-Only the subscription's subscriber can cancel, and cancelling always works, including while the contract
-is paused. The contract does not call the token here: the allowance lives on the token, so a client that
-wants to revoke it must call `approve` with a zero amount.
+Only the subscriber can cancel an active subscription, including while the
+contract is paused. Cancellation leaves the token allowance unchanged.
+Before setting it to zero, check whether another active subscription still
+uses it. Revoking a shared allowance would also stop those payments.
+See [Allowance revocation](ALLOWANCE_REVOCATION.md).
 
 ```mermaid
 sequenceDiagram
@@ -93,26 +113,25 @@ sequenceDiagram
     S->>C: cancel(sub_id)
     Note over C: Subscriber auth, existing and active subscription
     C->>C: status = Cancelled, remove the active index entry, decrement the active subscriber count
+    Note over C: Emit Cancelled
     C-->>S: ()
-    Note over S,C: Cancelled
 
-    opt Revoke the allowance
+    opt No other subscription needs the allowance
         S->>T: approve(subscriber, contract, 0, live_until_ledger)
     end
-    Note over S,T: Allowances live on the token, cancelling does not revoke them
 ```
 
-`cancel_many(subscriber, sub_ids)` cancels up to 25 subscriptions with one authorization and has the same
-per-subscription effect. It is all or nothing: a bad id anywhere in the list leaves every subscription
-untouched.
+`cancel_many(subscriber, sub_ids)` checks up to 25 IDs before writing any
+changes. A missing, repeated, inactive or differently owned subscription
+leaves the entire batch untouched.
 
 ## Pause and resume
 
-The admin pauses the contract with `pause` and resumes it with `unpause`. Neither call touches a token:
-they only flip the `Paused` flag in instance storage. While paused, `create_plan`, `subscribe`,
-`subscribe_with_approval`, `charge` (and each item of `charge_many`), `nominate_merchant` and
-`accept_merchant` return `ContractPaused`. Cancelling, TTL bumps and plan management that does not move
-funds stay available.
+The admin can pause and resume the contract without a token call.
+While paused, `create_plan`, `subscribe`, `subscribe_with_approval`,
+`charge`, `nominate_merchant` and `accept_merchant` return `ContractPaused`.
+For up to 25 IDs, `charge_many` reports that error for each item.
+Cancellation, TTL extensions and plan deactivation remain available.
 
 ```mermaid
 sequenceDiagram
@@ -125,12 +144,12 @@ sequenceDiagram
     Note over C: Admin auth, AlreadyPaused if already paused
     C-->>A: ()
 
-    U->>C: create_plan, subscribe, charge, nominate_merchant, accept_merchant
+    U->>C: charge(sub_id)
     C-->>U: ContractPaused
 
-    U->>C: cancel, cancel_many
+    U->>C: cancel(sub_id)
     C-->>U: ()
-    Note over U,C: Cancelling still works while paused
+    Note over U,C: The subscriber can still cancel an active subscription
 
     A->>C: unpause()
     Note over C: Admin auth, NotPaused if not paused
