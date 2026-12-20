@@ -1,0 +1,30 @@
+name: SDK bindings freshness
+
+on:
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "packages/sdk/src/generated/**"
+      - "packages/sdk/scripts/generate-bindings.mjs"
+  push:
+    branches: [main]
+    paths:
+      - "contracts/**"
+      - "packages/sdk/src/generated/**"
+
+permissions:
+  contents: read
+
+jobs:
+  check-bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify generated bindings are up to date
+        working-directory: packages/sdk
+        run: node scripts/check-bindings-freshness.mjs
