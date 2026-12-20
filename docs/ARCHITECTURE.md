@@ -243,14 +243,14 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 ## Error codes
 
-The contract returns the following error codes. The canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](../contracts/subscription-manager/src/errors.rs).
+The contract returns the following error codes. The canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](../contracts/subscription-manager/src/errors.rs). Every code is reachable through the public API: `error_coverage::every_error_variant_is_reachable_through_the_public_api` in `test.rs` triggers each one, and `the_variant_list_matches_errors_rs_and_the_architecture_doc` fails if this table and `errors.rs` disagree.
 
 | Code | Name                      | When it is returned                                            |
 | ---- | ------------------------- | -------------------------------------------------------------- |
 | 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
 | 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS` or longer than `MAX_PERIOD_SECS` |
 | 3    | `PlanNotFound`            | No plan exists for the given id                                |
-| 4    | `PlanInactive`            | Plan was deactivated by its merchant (also returned by `nominate_merchant` and `accept_merchant`) |
+| 4    | `PlanInactive`            | Plan was deactivated by its merchant: returned by `subscribe`, `subscribe_with_approval`, `charge`, `set_max_subscribers`, `set_trial_period`, `nominate_merchant` and `accept_merchant` |
 | 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |
 | 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
 | 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
@@ -259,7 +259,7 @@ The contract returns the following error codes. The canonical definitions live i
 | 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
 | 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
 | 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
-| 13   | `ContractPaused`          | `create_plan`, `subscribe`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
+| 13   | `ContractPaused`          | `create_plan`, `subscribe`, `subscribe_with_approval`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 | 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
 | 16   | `PlanFull`                | `subscribe` when the plan already has `max_subscribers` active subscriptions |

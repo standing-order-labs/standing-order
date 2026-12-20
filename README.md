@@ -130,11 +130,14 @@ stellar keys generate deployer --network testnet --fund
 ./scripts/deploy.sh subscription-manager testnet deployer
 ```
 
+To call the contract from TypeScript, use [`@standing-order/sdk`](packages/sdk/README.md): a typed client generated from the testnet deployment, with a create-a-plan-and-subscribe example.
+
 ## Repository layout
 
 ```text
 contracts/subscription-manager/   Soroban contract (lib, types, storage, events, tests)
 docs/                             Architecture, roadmap, deployment records, issue backlog
+packages/sdk/                     @standing-order/sdk: TypeScript client generated from the contract
 scripts/                          build / test / deploy helpers
 .github/                          CI, issue + PR templates, Dependabot
 ```
@@ -144,7 +147,7 @@ scripts/                          build / test / deploy helpers
 | Repository                | Purpose                                                  | Status  |
 | ------------------------- | -------------------------------------------------------- | ------- |
 | `standing-order`          | Soroban contracts (this repo)                            | Active  |
-| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | Planned |
+| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | In this repo as [`packages/sdk`](packages/sdk/README.md) |
 | `standing-order-keeper`   | Keeper bot that scans subscriptions and calls `charge`   | Planned |
 | `standing-order-app`      | Next.js demo with Freighter on testnet                   | In progress |
 
