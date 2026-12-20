@@ -117,6 +117,26 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
 | `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
 | `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
+| `POLL_JITTER_PERCENT`   | 0       | Randomize each sleep by up to this percentage either way (0-50), so keepers started together drift apart. |
+| `FAILURE_THRESHOLD`     | 3       | Consecutive failed charges before a subscription backs off. |
+
+### Exit codes for `--once`
+
+| Code | Meaning |
+| ---- | ------- |
+| `0`  | The pass ran and no charge failed. |
+| `1`  | At least one subscription could not be charged (its charge or `is_due` check failed), or the pass itself failed (for example the RPC was unreachable). |
+| `2`  | Configuration error, such as a missing or invalid variable. Nothing was attempted. |
+
+A scheduler (cron, a systemd timer, a CI job) can alert on a non-zero exit. A long-running keeper exits `0` when it is asked to stop.
+
+### Backoff for failing subscriptions
+
+A subscription whose charge keeps failing, for example because its subscriber revoked the allowance, would otherwise fail and pay fees on every pass. The state file records consecutive failures per subscription id. After `FAILURE_THRESHOLD` failures in a row it is skipped for 1, then 2, 4, 8 … passes, capped at 24 hours' worth of passes. One successful charge resets it. Skips are logged at debug (`LOG_LEVEL=debug`) and counted as `skipped` in each pass's result.
+
+### Pruning
+
+The state file only holds live subscriptions. A `cancelled` event removes its id, and a `plan_deactivated` event removes every subscription the keeper saw subscribe to that plan, along with any failure counters. Resubscribing creates a new id, which is added as usual. Subscriptions ingested before this version have no recorded plan, so they are left to `is_due` until they are cancelled.
 
 ## How it works
 
@@ -142,7 +162,7 @@ The keeper subscribes to four Soroban contract events emitted by `subscription-m
 | --- | --- | --- |
 | `Subscribed` | `subscribed` | add `sub_id` |
 | `Cancelled` | `cancelled` | remove `sub_id` |
-| `PlanDeactivated` | `plan_deactivated` | logged; `is_due` short-circuits inactive plans |
+| `PlanDeactivated` | `plan_deactivated` | drops that plan's subscriptions from the candidate set (see Pruning) |
 | `Charged` | `charged` | no change (subscription stays active) |
 
 Events are fetched via `Soroban RPC getEvents` in `apps/keeper/src/chain.ts` (`StellarChain.getEvents`). Each event is normalized to a `KeeperEvent` with a stable dedupe key `txHash:eventIndex`.

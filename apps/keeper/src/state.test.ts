@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 
-import { EMPTY_STATE, loadState, saveState, type KeeperState } from "./state.js";
+import { EMPTY_STATE, emptyState, loadState, saveState, type KeeperState } from "./state.js";
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "keeper-state-"));
@@ -55,7 +55,7 @@ describe("saveState", () => {
   it("creates the missing parent directories", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "a", "b", "state.json");
-      await saveState(path, { cursor: 5, lastEventId: null, candidates: [] });
+      await saveState(path, { ...emptyState(), cursor: 5, lastEventId: null, candidates: [] });
       assert.equal((await loadState(path)).cursor, 5);
     });
   });
@@ -63,7 +63,7 @@ describe("saveState", () => {
   it("loads back exactly what was saved", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
-      const state: KeeperState = { cursor: 42, lastEventId: "ev-9", candidates: ["3", "1", "2"] };
+      const state: KeeperState = { ...emptyState(), cursor: 42, lastEventId: "ev-9", candidates: ["3", "1", "2"] };
       await saveState(path, state);
       assert.deepEqual(await loadState(path), state);
       assert.deepEqual(JSON.parse(await readFile(path, "utf8")), state);
@@ -73,9 +73,9 @@ describe("saveState", () => {
   it("replaces an existing file and leaves no temporary file behind", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
-      await saveState(path, { cursor: 1, lastEventId: null, candidates: [] });
-      await saveState(path, { cursor: 2, lastEventId: "b", candidates: ["1"] });
-      assert.deepEqual(await loadState(path), { cursor: 2, lastEventId: "b", candidates: ["1"] });
+      await saveState(path, { ...emptyState(), cursor: 1, lastEventId: null, candidates: [] });
+      await saveState(path, { ...emptyState(), cursor: 2, lastEventId: "b", candidates: ["1"] });
+      assert.deepEqual(await loadState(path), { ...emptyState(), cursor: 2, lastEventId: "b", candidates: ["1"] });
       assert.deepEqual((await readdir(dir)).sort(), ["state.json"]);
     });
   });

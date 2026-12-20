@@ -1,4 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
+import { MAX_JITTER_PERCENT } from "./policy.js";
 
 export interface Config {
   rpcUrl: string;
@@ -8,12 +9,24 @@ export interface Config {
   pollIntervalMs: number;
   maxChargesPerTick: number;
   dryRun: boolean;
+  /** Randomize each sleep by up to this percentage, 0-50 (#162). */
+  pollJitterPercent: number;
+  /** Consecutive failed charges before a subscription backs off (#163). */
+  failureThreshold: number;
+}
+
+/** A setting the keeper cannot run with; `--once` exits 2 on it (#159). */
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigError";
+  }
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
   if (value === undefined || value.trim() === "") {
-    throw new Error(`Missing required environment variable ${name}`);
+    throw new ConfigError(`Missing required environment variable ${name}`);
   }
   return value.trim();
 }
@@ -25,7 +38,19 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   }
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new Error(`${name} must be a positive integer, got "${raw}"`);
+    throw new ConfigError(`${name} must be a positive integer, got "${raw}"`);
+  }
+  return parsed;
+}
+
+function intInRange(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new ConfigError(`${name} must be an integer from ${min} to ${max}, got "${raw}"`);
   }
   return parsed;
 }
@@ -33,12 +58,12 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const contractId = required(env, "CONTRACT_ID");
   if (!StrKey.isValidContract(contractId)) {
-    throw new Error(`${contractId} is not a valid CONTRACT_ID (expected a C... contract address)`);
+    throw new ConfigError(`${contractId} is not a valid CONTRACT_ID (expected a C... contract address)`);
   }
 
   const keeperSecret = required(env, "KEEPER_SECRET");
   if (!StrKey.isValidEd25519SecretSeed(keeperSecret)) {
-    throw new Error("KEEPER_SECRET is not a valid secret key");
+    throw new ConfigError("KEEPER_SECRET is not a valid secret key");
   }
 
   return {
@@ -49,5 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    pollJitterPercent: intInRange(env, "POLL_JITTER_PERCENT", 0, 0, MAX_JITTER_PERCENT),
+    failureThreshold: positiveInt(env, "FAILURE_THRESHOLD", 3),
   };
 }

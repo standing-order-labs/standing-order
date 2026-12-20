@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { loadConfig } from "./config.js";
+import { ConfigError, loadConfig } from "./config.js";
 
 const VALID_CONTRACT_ID = "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW";
 const VALID_SECRET = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
@@ -77,5 +77,29 @@ describe("loadConfig", () => {
       () => loadConfig(baseEnv({ KEEPER_SECRET: "" })),
       /Missing required environment variable KEEPER_SECRET/,
     );
+  });
+});
+
+describe("loadConfig: POLL_JITTER_PERCENT and FAILURE_THRESHOLD", () => {
+  it("defaults to no jitter and a threshold of 3", () => {
+    const cfg = loadConfig(baseEnv());
+    assert.equal(cfg.pollJitterPercent, 0);
+    assert.equal(cfg.failureThreshold, 3);
+  });
+
+  it("accepts 0-50 jitter and rejects anything else as a ConfigError", () => {
+    assert.equal(loadConfig(baseEnv({ POLL_JITTER_PERCENT: "50" })).pollJitterPercent, 50);
+    for (const bad of ["51", "-1", "12.5", "lots"]) {
+      assert.throws(() => loadConfig(baseEnv({ POLL_JITTER_PERCENT: bad })), (err: unknown) => {
+        assert.ok(err instanceof ConfigError);
+        assert.match(err.message, /POLL_JITTER_PERCENT must be an integer from 0 to 50/);
+        return true;
+      });
+    }
+  });
+
+  it("reads FAILURE_THRESHOLD and rejects zero", () => {
+    assert.equal(loadConfig(baseEnv({ FAILURE_THRESHOLD: "5" })).failureThreshold, 5);
+    assert.throws(() => loadConfig(baseEnv({ FAILURE_THRESHOLD: "0" })), ConfigError);
   });
 });
