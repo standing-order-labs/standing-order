@@ -1,0 +1,30 @@
+{
+  "name": "@standing-order/sdk",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for interacting with the Standing Order Soroban contracts.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/",
+    "docs": "typedoc",
+    "pack:release": "node scripts/pack-release.mjs",
+    "check:bindings": "node scripts/check-bindings-freshness.mjs"
+  },
+  "devDependencies": {
+    "typedoc": "^0.26.0",
+    "typescript": "^5.5.0"
+  }
+}
