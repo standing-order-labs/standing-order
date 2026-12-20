@@ -18,6 +18,9 @@ export default function HomePage() {
         </p>
         <ContractCard config={config} />
         <HowItWorks />
+        <p>
+          <a href="/try-it">Try it on testnet &rarr;</a>
+        </p>
       </main>
       <SiteFooter config={config} />
     </>
