@@ -29,4 +29,5 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck -w apps/keeper
+      - run: npm test -w apps/keeper
       - run: npm run build -w apps/keeper
