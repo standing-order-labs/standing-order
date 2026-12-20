@@ -3313,6 +3313,425 @@ fn token_that_aborts_on_failed_reentry_leaves_state_untouched() {
     assert_eq!(h.token.balance(&h.subscriber), 9 * PRICE);
     assert!(h.client.is_due(&h.sub_id));
 }
+// ------------------------------------------------ Stellar asset issuer powers
+
+/// #139 and #140: a plan on a Stellar asset whose issuer can revoke
+/// authorization (freeze) and claw back balances. Unlike `setup`, the issuer
+/// flags are set before anything is minted, because a balance takes its
+/// clawback flag from the issuer when it is created.
+mod issuer_powers {
+    use soroban_sdk::{
+        testutils::{Address as _, IssuerFlags},
+        token::{StellarAssetClient, TokenClient},
+        Address, Env,
+    };
+
+    use super::{advance, APPROVE_UNTIL, PERIOD, PRICE, START};
+    use crate::{
+        Error, Subscription, SubscriptionManager, SubscriptionManagerClient, SubscriptionStatus,
+    };
+
+    struct Asset<'a> {
+        env: &'a Env,
+        client: SubscriptionManagerClient<'a>,
+        token: TokenClient<'a>,
+        issuer: StellarAssetClient<'a>,
+        merchant: Address,
+        subscriber: Address,
+        sub_id: u64,
+    }
+
+    impl Asset<'_> {
+        /// Balances, allowance, subscription and counters: everything a failed
+        /// charge must leave alone.
+        fn state(&self) -> (i128, i128, i128, Subscription, u64, u32) {
+            let sub = self.client.get_subscription(&self.sub_id);
+            let plan_id = sub.plan_id;
+            (
+                self.token.balance(&self.subscriber),
+                self.token.balance(&self.merchant),
+                self.token.allowance(&self.subscriber, &self.client.address),
+                sub,
+                self.client.subscription_count(),
+                self.client.active_subscriber_count(&plan_id),
+            )
+        }
+    }
+
+    /// Registers a revocable, clawback-enabled asset, allow-lists it and
+    /// subscribes a holder (which takes the first period's payment).
+    fn subscribed(env: &Env) -> Asset<'_> {
+        env.mock_all_auths();
+        env.ledger().set_timestamp(START);
+
+        let sac = env.register_stellar_asset_contract_v2(Address::generate(env));
+        sac.issuer().set_flag(IssuerFlags::RevocableFlag);
+        sac.issuer().set_flag(IssuerFlags::ClawbackEnabledFlag);
+        let token = TokenClient::new(env, &sac.address());
+        let issuer = StellarAssetClient::new(env, &sac.address());
+
+        let contract_id = env.register(SubscriptionManager, ());
+        let client = SubscriptionManagerClient::new(env, &contract_id);
+        client.init_admin(&Address::generate(env));
+        client.allow_token(&token.address);
+
+        let merchant = Address::generate(env);
+        let subscriber = Address::generate(env);
+        issuer.mint(&subscriber, &(PRICE * 10));
+        token.approve(&subscriber, &contract_id, &(PRICE * 10), &APPROVE_UNTIL);
+
+        let plan_id = client.create_plan(&merchant, &token.address, &PRICE, &PERIOD);
+        let sub_id = client.subscribe(&subscriber, &plan_id);
+        Asset {
+            env,
+            client,
+            token,
+            issuer,
+            merchant,
+            subscriber,
+            sub_id,
+        }
+    }
+
+    use soroban_sdk::testutils::Ledger as _;
+
+    #[test]
+    fn frozen_subscriber_cannot_be_charged_and_state_stays_intact() {
+        let env = Env::default();
+        let a = subscribed(&env);
+        a.issuer.set_authorized(&a.subscriber, &false);
+        assert!(!a.issuer.authorized(&a.subscriber));
+        advance(a.env, PERIOD);
+        let before = a.state();
+
+        assert_eq!(
+            a.client.try_charge(&a.sub_id),
+            Err(Ok(Error::PaymentFailed))
+        );
+
+        // Balances, allowance, schedule, charge count and counters are unchanged.
+        assert_eq!(a.state(), before);
+        let sub = &before.3;
+        assert_eq!(sub.status, SubscriptionStatus::Active);
+        assert_eq!(sub.charges, 1);
+        assert_eq!(sub.next_charge, START + PERIOD);
+        // Still due: nothing was consumed by the failed attempt.
+        assert!(a.client.is_due(&a.sub_id));
+    }
+
+    #[test]
+    fn restoring_authorization_lets_the_next_charge_succeed() {
+        let env = Env::default();
+        let a = subscribed(&env);
+        a.issuer.set_authorized(&a.subscriber, &false);
+        advance(a.env, PERIOD);
+        assert_eq!(
+            a.client.try_charge(&a.sub_id),
+            Err(Ok(Error::PaymentFailed))
+        );
+
+        a.issuer.set_authorized(&a.subscriber, &true);
+        a.client.charge(&a.sub_id);
+
+        let sub = a.client.get_subscription(&a.sub_id);
+        assert_eq!(sub.charges, 2);
+        assert_eq!(sub.next_charge, START + 2 * PERIOD);
+        assert_eq!(a.token.balance(&a.subscriber), 8 * PRICE);
+        assert_eq!(a.token.balance(&a.merchant), 2 * PRICE);
+    }
+
+    #[test]
+    fn a_frozen_merchant_cannot_receive_and_the_charge_fails_cleanly() {
+        let env = Env::default();
+        let a = subscribed(&env);
+        a.issuer.set_authorized(&a.merchant, &false);
+        advance(a.env, PERIOD);
+        let before = a.state();
+
+        assert_eq!(
+            a.client.try_charge(&a.sub_id),
+            Err(Ok(Error::PaymentFailed))
+        );
+        assert_eq!(a.state(), before);
+    }
+
+    #[test]
+    fn clawback_between_periods_makes_the_next_charge_fail_cleanly() {
+        let env = Env::default();
+        let a = subscribed(&env);
+        // The issuer claws back the subscriber's whole remaining balance.
+        let remaining = a.token.balance(&a.subscriber);
+        assert_eq!(remaining, 9 * PRICE);
+        a.issuer.clawback(&a.subscriber, &remaining);
+        assert_eq!(a.token.balance(&a.subscriber), 0);
+
+        advance(a.env, PERIOD);
+        let before = a.state();
+        assert_eq!(
+            a.client.try_charge(&a.sub_id),
+            Err(Ok(Error::PaymentFailed))
+        );
+
+        // The schedule is not corrupted: same next date and count, still due,
+        // and the allowance was not consumed.
+        assert_eq!(a.state(), before);
+        let sub = a.client.get_subscription(&a.sub_id);
+        assert_eq!(sub.status, SubscriptionStatus::Active);
+        assert_eq!(sub.charges, 1);
+        assert_eq!(sub.next_charge, START + PERIOD);
+        assert!(a.client.is_due(&a.sub_id));
+        assert_eq!(
+            a.token.balance(&a.merchant),
+            PRICE,
+            "only the first payment arrived"
+        );
+    }
+
+    #[test]
+    fn after_a_clawback_a_top_up_lets_charging_resume_on_the_same_schedule() {
+        let env = Env::default();
+        let a = subscribed(&env);
+        a.issuer
+            .clawback(&a.subscriber, &a.token.balance(&a.subscriber));
+        advance(a.env, PERIOD);
+        assert_eq!(
+            a.client.try_charge(&a.sub_id),
+            Err(Ok(Error::PaymentFailed))
+        );
+
+        a.issuer.mint(&a.subscriber, &PRICE);
+        a.client.charge(&a.sub_id);
+        let sub = a.client.get_subscription(&a.sub_id);
+        assert_eq!(sub.charges, 2);
+        assert_eq!(sub.next_charge, START + 2 * PERIOD);
+    }
+
+    #[test]
+    fn a_partial_clawback_that_leaves_less_than_one_period_also_fails_cleanly() {
+        let env = Env::default();
+        let a = subscribed(&env);
+        a.issuer.clawback(
+            &a.subscriber,
+            &(a.token.balance(&a.subscriber) - (PRICE - 1)),
+        );
+        advance(a.env, PERIOD);
+        let before = a.state();
+        assert_eq!(
+            a.client.try_charge(&a.sub_id),
+            Err(Ok(Error::PaymentFailed))
+        );
+        assert_eq!(a.state(), before);
+        assert_eq!(a.token.balance(&a.subscriber), PRICE - 1);
+    }
+}
+
+// ------------------------------------------------------- shortest schedule
+
+/// #141: the shortest allowed period, charged back to back. `subscribe` pays
+/// the first period with a direct transfer the subscriber signs, so it does
+/// not use the allowance: an allowance of 24 periods covers exactly 24
+/// charges, and the 25th finds it exhausted.
+#[test]
+fn hourly_plan_can_be_charged_24_times_in_a_row() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    // Plenty of balance, so the 25th charge fails on allowance, not funds.
+    c.token_admin.mint(&c.subscriber, &(PRICE * 40));
+    c.token
+        .approve(&c.subscriber, &c.contract_id, &(PRICE * 24), &APPROVE_UNTIL);
+    let plan_id = c
+        .client
+        .create_plan(&c.merchant, &c.token.address, &PRICE, &MIN_PERIOD_SECS);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let start = c.client.get_subscription(&sub_id);
+    assert_eq!(start.charges, 1);
+    assert_eq!(
+        c.token.allowance(&c.subscriber, &c.contract_id),
+        PRICE * 24,
+        "subscribing does not draw on the allowance"
+    );
+    assert_eq!(start.next_charge, START + MIN_PERIOD_SECS);
+
+    for n in 1..=24u32 {
+        advance(&env, MIN_PERIOD_SECS);
+        let before = c.client.get_subscription(&sub_id);
+        assert_eq!(
+            env.ledger().timestamp(),
+            before.next_charge,
+            "charge {n} is exactly on time"
+        );
+        c.client.charge(&sub_id);
+        let after = c.client.get_subscription(&sub_id);
+        // Exactly one period later and one more charge: no drift, no skips.
+        assert_eq!(
+            after.next_charge,
+            before.next_charge + MIN_PERIOD_SECS,
+            "charge {n}"
+        );
+        assert_eq!(after.charges, before.charges + 1, "charge {n}");
+        assert_eq!(
+            after.next_charge,
+            START + u64::from(n + 1) * MIN_PERIOD_SECS
+        );
+        // Charging again within the same hour is refused.
+        assert_eq!(
+            c.client.try_charge(&sub_id),
+            Err(Ok(Error::NotDue)),
+            "charge {n}"
+        );
+    }
+    // The subscription's first payment plus 24 charges.
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 25);
+    assert_eq!(c.token.allowance(&c.subscriber, &c.contract_id), 0);
+
+    // The 25th charge: due, funded, but the allowance is used up.
+    advance(&env, MIN_PERIOD_SECS);
+    let before = c.client.get_subscription(&sub_id);
+    let balance = c.token.balance(&c.subscriber);
+    assert_eq!(c.client.try_charge(&sub_id), Err(Ok(Error::PaymentFailed)));
+    assert_eq!(c.client.get_subscription(&sub_id), before);
+    assert_eq!(before.charges, 25);
+    assert_eq!(c.token.balance(&c.subscriber), balance);
+    assert!(
+        balance >= PRICE,
+        "the failure is the allowance, not the balance"
+    );
+}
+
+// ------------------------------------------------------- storage key layout
+
+/// #145: plans and subscriptions both count from 1, so plan 1 and
+/// subscription 1 share a number. They never share a storage key:
+///
+/// - `DataKey::Plan(id)` holds a `Plan`, in persistent storage;
+/// - `DataKey::Sub(id)` holds a `Subscription`, in persistent storage;
+/// - `DataKey::PlanCount` and `DataKey::SubCount` are separate instance counters;
+/// - `DataKey::ActiveSubs(plan_id)` counts a plan's active subscribers.
+///
+/// Each is a different enum variant, so the encoded keys differ even when the
+/// numbers match. These tests pin that: if two variants were ever merged, or
+/// one id space reused for both, a plan would overwrite a subscription.
+mod storage_keys {
+    extern crate std;
+
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+    use std::vec::Vec as StdVec;
+
+    use super::{advance, allow_test_token, setup, APPROVE_UNTIL, PERIOD, PRICE};
+    use crate::{types::DataKey, Plan, Subscription, SubscriptionStatus};
+
+    #[test]
+    fn plan_and_subscription_with_the_same_id_live_under_different_keys() {
+        let env = Env::default();
+        let c = setup(&env);
+        allow_test_token(&c);
+        let plan_id = c
+            .client
+            .create_plan(&c.merchant, &c.token.address, &PRICE, &PERIOD);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+        assert_eq!((plan_id, sub_id), (1, 1), "the ids collide numerically");
+
+        env.as_contract(&c.contract_id, || {
+            let plan: Plan = env.storage().persistent().get(&DataKey::Plan(1)).unwrap();
+            let sub: Subscription = env.storage().persistent().get(&DataKey::Sub(1)).unwrap();
+            assert_eq!(plan.merchant, c.merchant);
+            assert_eq!(sub.subscriber, c.subscriber);
+            assert_eq!(sub.plan_id, 1);
+            // Counters are their own keys too.
+            assert_eq!(
+                env.storage().instance().get::<_, u64>(&DataKey::PlanCount),
+                Some(1)
+            );
+            assert_eq!(
+                env.storage().instance().get::<_, u64>(&DataKey::SubCount),
+                Some(1)
+            );
+        });
+    }
+
+    #[test]
+    fn interleaved_creation_cancellation_and_deactivation_never_touch_another_record() {
+        let env = Env::default();
+        let c = setup(&env);
+        allow_test_token(&c);
+
+        let merchants: StdVec<Address> = (0..3).map(|_| Address::generate(&env)).collect();
+        let subscribers: StdVec<Address> = (0..3)
+            .map(|_| {
+                let s = Address::generate(&env);
+                c.token_admin.mint(&s, &(PRICE * 20));
+                c.token
+                    .approve(&s, &c.contract_id, &(PRICE * 20), &APPROVE_UNTIL);
+                s
+            })
+            .collect();
+
+        // Interleave: plan, sub, plan, sub, ... so the counters move in step
+        // and every plan id also exists as a subscription id.
+        let mut plans: StdVec<(u64, Plan)> = StdVec::new();
+        let mut subs: StdVec<(u64, Subscription)> = StdVec::new();
+        for (i, merchant) in merchants.iter().enumerate() {
+            let amount = PRICE * (i as i128 + 1);
+            let period = PERIOD + i as u64;
+            let plan_id = c
+                .client
+                .create_plan(merchant, &c.token.address, &amount, &period);
+            plans.push((plan_id, c.client.get_plan(&plan_id)));
+            for (j, subscriber) in subscribers.iter().enumerate().take(i + 1) {
+                let sub_id = c.client.subscribe(subscriber, &plan_id);
+                subs.push((sub_id, c.client.get_subscription(&sub_id)));
+                assert_eq!(subs.last().unwrap().1.subscriber, subscribers[j]);
+            }
+        }
+        assert_eq!(c.client.plan_count(), 3);
+        assert_eq!(c.client.subscription_count(), 6);
+
+        // Every id reads back its own record.
+        let check = |plans: &[(u64, Plan)], subs: &[(u64, Subscription)]| {
+            for (id, plan) in plans {
+                assert_eq!(&c.client.get_plan(id), plan, "plan {id}");
+            }
+            for (id, sub) in subs {
+                assert_eq!(&c.client.get_subscription(id), sub, "subscription {id}");
+            }
+        };
+        check(&plans, &subs);
+
+        // Cancel subscription 1: plan 1 is untouched, as is every other record.
+        c.client.cancel(&1);
+        subs[0].1.status = SubscriptionStatus::Cancelled;
+        check(&plans, &subs);
+
+        // Deactivate plan 2: only the plan record changes. Its subscriptions
+        // (2 and 3) and the subscription numbered 2 keep their own records.
+        c.client.deactivate_plan(&2);
+        plans[1].1.active = false;
+        check(&plans, &subs);
+
+        // A new plan (id 4) and a new subscription to it (id 7) do not disturb
+        // subscription 4 or anything else.
+        let new_plan = c
+            .client
+            .create_plan(&merchants[0], &c.token.address, &PRICE, &PERIOD);
+        assert_eq!(new_plan, 4);
+        plans.push((new_plan, c.client.get_plan(&new_plan)));
+        let new_sub = c.client.subscribe(&subscribers[2], &new_plan);
+        assert_eq!(new_sub, 7);
+        subs.push((new_sub, c.client.get_subscription(&new_sub)));
+        check(&plans, &subs);
+
+        // A charge on subscription 4 changes only subscription 4.
+        advance(&env, PERIOD + 10);
+        c.client.charge(&4);
+        let idx = subs.iter().position(|(id, _)| *id == 4).unwrap();
+        subs[idx].1 = c.client.get_subscription(&4);
+        assert_eq!(subs[idx].1.charges, 2);
+        check(&plans, &subs);
+    }
+}
+
 // ------------------------------------------------------- schedule properties
 
 mod schedule {
