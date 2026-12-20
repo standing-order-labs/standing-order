@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { exitCodeFor, parseFlags } from "./cli.js";
 
@@ -26,6 +28,17 @@ describe("parseFlags", () => {
     assert.equal(flags.once, true);
     assert.equal(flags.dryRun, false);
   });
+});
+
+it("exits with 2 for invalid configuration before starting a pass", () => {
+  const entry = fileURLToPath(new URL("./index.ts", import.meta.url));
+  const result = spawnSync(process.execPath, ["--import", "tsx", entry, "--once"], {
+    env: { ...process.env, CONTRACT_ID: "" },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+
+  assert.equal(result.status, 2, result.stderr);
 });
 
 describe("exitCodeFor", () => {

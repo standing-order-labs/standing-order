@@ -6,20 +6,19 @@ import { logger } from "./logger.js";
 import { loadState, saveState } from "./state.js";
 import { errorMessage, sleep } from "./util.js";
 
-function loadConfigOrExit(): Config {
+async function main(): Promise<void> {
+  let cfg: Config;
+  let chain: StellarChain;
   try {
-    return loadConfig();
+    cfg = loadConfig();
+    chain = new StellarChain(cfg);
   } catch (err) {
     logger.error("invalid configuration", { error: errorMessage(err) });
-    process.exit(2);
+    process.exitCode = 2;
+    return;
   }
-}
-
-async function main(): Promise<void> {
-  const cfg = loadConfigOrExit();
   const flags = parseFlags(process.argv.slice(2));
   const effectiveDryRun = flags.dryRun || cfg.dryRun;
-  const chain = new StellarChain(cfg);
 
   let stopping = false;
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -45,7 +44,6 @@ async function main(): Promise<void> {
     await saveState(flags.statePath, state);
   }
 
-  let exitCode = 0;
   do {
     try {
       const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
@@ -53,10 +51,10 @@ async function main(): Promise<void> {
       });
       await saveState(flags.statePath, state);
       logger.info("tick complete", { ...result });
-      exitCode = exitCodeFor(result);
+      if (flags.once) process.exitCode = exitCodeFor(result);
     } catch (err) {
       logger.error("tick failed", { error: errorMessage(err) });
-      exitCode = 1;
+      if (flags.once) process.exitCode = 1;
     }
     if (flags.once || stopping) {
       break;
@@ -64,14 +62,13 @@ async function main(): Promise<void> {
     await sleep(cfg.pollIntervalMs);
   } while (!stopping);
 
-  await saveState(flags.statePath, state).catch(() => undefined);
-  logger.info("keeper stopped", { cursor: state.cursor });
-  if (flags.once) {
-    process.exitCode = exitCode;
+  if (!flags.once) {
+    await saveState(flags.statePath, state).catch(() => undefined);
   }
+  logger.info("keeper stopped", { cursor: state.cursor });
 }
 
 main().catch((err) => {
   logger.error("fatal", { error: errorMessage(err) });
-  process.exit(1);
+  process.exitCode = 1;
 });

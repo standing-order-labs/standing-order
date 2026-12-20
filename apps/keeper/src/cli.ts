@@ -6,8 +6,7 @@ export interface CliFlags {
   statePath: string;
 }
 
-/** Exit code for a completed pass: 1 when any check or charge failed. */
-export function exitCodeFor(result: { failed: number }): number {
+export function exitCodeFor(result: { failed: number }): 0 | 1 {
   return result.failed > 0 ? 1 : 0;
 }
 
