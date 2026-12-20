@@ -7,6 +7,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 ### Added
 
 - Tests that `TokenAllowed` and `TokenDisallowed` include their token address and failed allow-list changes emit no event (`#135`).
+- `get_subscription_status(sub_id)` reports whether a subscription is active, due, cancelled or paused without changing its stored status (`#146`).
 - `cancel_many(subscriber, sub_ids)` cancels up to `MAX_CANCEL_MANY` (25) of one subscriber's subscriptions in one transaction, all or nothing. It works while paused and emits a normal `Cancelled` event per subscription. New error `SubscriberMismatch` (22) (`#147`).
 - Two-step transfer of plan ownership: `nominate_merchant`, `cancel_merchant_nomination`, `accept_merchant` and `get_pending_merchant`, with `MerchantNominated`, `MerchantNominationCancelled` and `PlanTransferred` events and errors `NoPendingMerchant` (23) and `NomineeIsMerchant` (24). Existing subscriptions keep their terms and later charges pay the new merchant. Design in ADR 0009 (`#148`).
 - Tests and documentation for `active_subscriber_count`: it counts only active subscriptions, falls on every cancel, and reuses the subscriber-cap counter (`#150`).
@@ -14,6 +15,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Tests that each charge consumes exactly the plan amount of allowance, that an allowance for two periods stops the third charge with `PaymentFailed`, and that a failed charge leaves allowance, balances and the schedule unchanged (`#136`).
 - A test that a charge fails with `PaymentFailed` when the subscriber has enough allowance but a balance below the plan amount, leaving the subscription and the merchant balance unchanged (`#137`).
 - A test that `list_plans` keeps merchants with interleaved plan creation separate, in creation order, and returns an empty list for a merchant with no plans (`#143`).
+- A test that `list_subscriptions` retains cancelled ids in creation order after resubscription, with pagination independent of page size (`#142`).
 - A test that the read-only functions keep returning correct data while the contract is paused, and that `is_due` is false for every subscription until unpause (`#134`).
 
 ### Changed
