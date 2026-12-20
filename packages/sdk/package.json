@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "node --test test/",
+    "test": "npm run build && node --test test/",
     "docs": "typedoc",
     "pack:release": "node scripts/pack-release.mjs",
     "check:bindings": "node scripts/check-bindings-freshness.mjs"
