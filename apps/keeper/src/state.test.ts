@@ -85,19 +85,30 @@ describe("saveState", () => {
 });
 
 describe("state file versioning", () => {
-  it("migrates an unversioned file and keeps its cursor", async () => {
+  it("adds the version on the next save without losing the legacy state", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
-      await writeFile(
-        path,
-        JSON.stringify({ cursor: 99, lastEventId: "ev-1", candidates: ["4"] }),
-        "utf8",
-      );
-      assert.deepEqual(await loadState(path), {
-        cursor: 99,
-        lastEventId: "ev-1",
-        candidates: ["4"],
+      const legacy = { cursor: 99, lastEventId: "ev-1", candidates: ["4"] };
+      const raw = JSON.stringify(legacy);
+      await writeFile(path, raw, "utf8");
+
+      const loaded = await loadState(path);
+      assert.deepEqual(loaded, legacy);
+      assert.equal(await readFile(path, "utf8"), raw);
+      await saveState(path, loaded);
+      assert.deepEqual(JSON.parse(await readFile(path, "utf8")), {
+        ...legacy,
+        version: STATE_VERSION,
       });
+    });
+  });
+
+  it("writes the current format even if the caller carries an old version field", async () => {
+    await withTempDir(async (dir) => {
+      const path = join(dir, "state.json");
+      const state = { ...EMPTY_STATE, version: 0 };
+      await saveState(path, state);
+      assert.equal(JSON.parse(await readFile(path, "utf8")).version, STATE_VERSION);
     });
   });
 
@@ -124,10 +135,10 @@ describe("state file versioning", () => {
   it("rejects a version that is not a positive integer", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
-      await writeFile(path, JSON.stringify({ version: "2", cursor: 1 }), "utf8");
-      await assert.rejects(loadState(path), /version field is not a positive integer/);
-      await writeFile(path, JSON.stringify({ version: 0, cursor: 1 }), "utf8");
-      await assert.rejects(loadState(path), /version field is not a positive integer/);
+      for (const version of ["2", 0, -1, 1.5, null]) {
+        await writeFile(path, JSON.stringify({ version, cursor: 1 }), "utf8");
+        await assert.rejects(loadState(path), /version field is not a positive integer/);
+      }
     });
   });
 });

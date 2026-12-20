@@ -20,11 +20,6 @@ export interface KeeperState {
   candidates: string[];
 }
 
-/**
- * On-disk format version. Bump it whenever the persisted shape changes, so
- * newer keepers can migrate older files and older keepers refuse a file they
- * would otherwise misread and overwrite.
- */
 export const STATE_VERSION = 1;
 
 export const EMPTY_STATE: KeeperState = {
@@ -61,23 +56,15 @@ export async function loadState(path: string): Promise<KeeperState> {
     throw invalidState(path, new Error("the file does not contain a JSON object"));
   }
   const state = parsed as Partial<KeeperState> & { version?: unknown };
-  if (state.version !== undefined) {
-    if (
-      typeof state.version !== "number" ||
-      !Number.isInteger(state.version) ||
-      state.version < 1
-    ) {
-      throw invalidState(path, new Error("the version field is not a positive integer"));
-    }
-    if (state.version > STATE_VERSION) {
-      throw new Error(
-        `Keeper state file ${path} uses format version ${state.version}, but this keeper supports up to ${STATE_VERSION}. Upgrade the keeper; the file was left unchanged.`,
-      );
-    }
+  const version = state.version === undefined ? 1 : state.version;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    throw invalidState(path, new Error("the version field is not a positive integer"));
   }
-  // Unversioned files predate the version field and have the same shape as
-  // version 1, so they load as-is and are rewritten with a version on the
-  // next save.
+  if (version > STATE_VERSION) {
+    throw new Error(
+      `Keeper state file ${path} uses format version ${version}, but this keeper supports up to ${STATE_VERSION}. Upgrade the keeper. The file was left unchanged.`,
+    );
+  }
   return {
     cursor: typeof state.cursor === "number" ? state.cursor : -1,
     lastEventId: typeof state.lastEventId === "string" ? state.lastEventId : null,
@@ -90,7 +77,7 @@ export async function loadState(path: string): Promise<KeeperState> {
 export async function saveState(path: string, state: KeeperState): Promise<void> {
   await fs.mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
-  const data = { version: STATE_VERSION, ...state };
+  const data = { ...state, version: STATE_VERSION };
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
   await fs.rename(tmp, path);
 }
