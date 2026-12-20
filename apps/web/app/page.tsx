@@ -18,6 +18,9 @@ export default function HomePage() {
         </p>
         <ContractCard config={config} />
         <HowItWorks />
+        <p>
+          <a href="/try-it">Set up a testnet wallet to try it →</a>
+        </p>
       </main>
       <SiteFooter config={config} />
     </>
