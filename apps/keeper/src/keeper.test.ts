@@ -9,7 +9,7 @@ import type { Logger } from "./logger.js";
 import { tick } from "./keeper.js";
 import { EMPTY_STATE, applyEvent, loadState, saveState, type KeeperState } from "./state.js";
 
-const silent: Logger = { info: () => {}, warn: () => {}, error: () => {} };
+const silent: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 function mkCfg(over: { maxChargesPerTick?: number; dryRun?: boolean } = {}) {
   return {
@@ -286,5 +286,21 @@ describe("state.applyEvent", () => {
     applyEvent(s, e);
     applyEvent(s, e);
     assert.deepEqual(s.candidates, ["1"]);
+  });
+});
+
+describe("debug logging of is_due (#161)", () => {
+  it("logs each is_due result at debug", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due.add("2");
+    const state: KeeperState = { cursor: 100, lastEventId: null, candidates: ["1", "2"] };
+    const debug: Record<string, unknown>[] = [];
+    const log: Logger = { ...silent, debug: (msg, fields) => msg === "is_due result" && debug.push(fields ?? {}) };
+    await tick(chain, state, mkCfg({ dryRun: true }), log);
+    assert.deepEqual(
+      debug.map((f) => [String(f["subId"]), f["due"]]),
+      [["1", false], ["2", true]],
+    );
   });
 });

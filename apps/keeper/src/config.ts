@@ -1,4 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
+import { parseLogLevel, type Level } from "./logger.js";
 
 export interface Config {
   rpcUrl: string;
@@ -8,6 +9,10 @@ export interface Config {
   pollIntervalMs: number;
   maxChargesPerTick: number;
   dryRun: boolean;
+  /** Warn when the keeper account holds less than this many XLM (#158). */
+  minBalanceXlm: number;
+  /** Lowest log level printed (#161). */
+  logLevel: Level;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -26,6 +31,18 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed <= 0) {
     throw new Error(`${name} must be a positive integer, got "${raw}"`);
+  }
+  return parsed;
+}
+
+function positiveNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`${name} must be a non-negative number, got "${raw}"`);
   }
   return parsed;
 }
@@ -49,5 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    minBalanceXlm: positiveNumber(env, "MIN_BALANCE_XLM", 5),
+    logLevel: parseLogLevel(env["LOG_LEVEL"]),
   };
 }

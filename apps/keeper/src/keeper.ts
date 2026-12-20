@@ -71,6 +71,7 @@ export async function tick(
       log.warn("is_due check failed", { subId, error: errorMessage(err) });
       continue;
     }
+    log.debug("is_due result", { subId, due });
     if (!due) {
       continue;
     }
