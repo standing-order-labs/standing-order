@@ -2,11 +2,6 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Spread `baseMs` by up to `jitterPercent` (0..50) in either direction, so
- * keepers started together do not wake at the same instant. `random` is
- * injectable so tests are deterministic.
- */
 export function jitteredDelay(
   baseMs: number,
   jitterPercent: number,

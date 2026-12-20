@@ -81,6 +81,7 @@ describe("loadConfig", () => {
 
   it("defaults POLL_JITTER_PERCENT to 0", () => {
     assert.equal(loadConfig(baseEnv()).pollJitterPercent, 0);
+    assert.equal(loadConfig(baseEnv({ POLL_JITTER_PERCENT: " " })).pollJitterPercent, 0);
   });
 
   it("accepts POLL_JITTER_PERCENT across the allowed range", () => {
@@ -92,15 +93,18 @@ describe("loadConfig", () => {
     }
   });
 
-  it("rejects an out-of-range or non-integer POLL_JITTER_PERCENT, naming the variable", () => {
-    for (const value of ["-1", "51", "1.5", "abc"]) {
-      assert.throws(
-        () => loadConfig(baseEnv({ POLL_JITTER_PERCENT: value })),
-        (err: Error) => {
-          assert.match(err.message, /POLL_JITTER_PERCENT/);
-          return true;
-        },
-      );
+  it("rejects invalid jitter percentages", () => {
+    for (const value of ["-1", "51", "1.5", "abc", "0x10", "1e-999"]) {
+      assert.throws(() => loadConfig(baseEnv({ POLL_JITTER_PERCENT: value })), /POLL_JITTER_PERCENT/);
     }
+  });
+
+  it("rejects a poll interval that can overflow the timer after jitter", () => {
+    const env = baseEnv({ POLL_INTERVAL_SECONDS: "1431656" });
+    assert.equal(loadConfig(env).pollIntervalMs, 1_431_656_000);
+    assert.throws(
+      () => loadConfig({ ...env, POLL_JITTER_PERCENT: "50" }),
+      /POLL_INTERVAL_SECONDS including jitter/,
+    );
   });
 });

@@ -31,23 +31,7 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   return parsed;
 }
 
-function intInRange(
-  env: NodeJS.ProcessEnv,
-  name: string,
-  min: number,
-  max: number,
-  fallback: number,
-): number {
-  const raw = env[name];
-  if (raw === undefined || raw.trim() === "") {
-    return fallback;
-  }
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-    throw new Error(`${name} must be an integer between ${min} and ${max}, got "${raw}"`);
-  }
-  return parsed;
-}
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const contractId = required(env, "CONTRACT_ID");
@@ -60,13 +44,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("KEEPER_SECRET is not a valid secret key");
   }
 
+  const pollIntervalMs = positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000;
+  const jitter = env["POLL_JITTER_PERCENT"]?.trim() || "0";
+  const pollJitterPercent = Number(jitter);
+  if (!/^\d+$/.test(jitter) || pollJitterPercent > 50) {
+    throw new Error("POLL_JITTER_PERCENT must be an integer between 0 and 50");
+  }
+  if (pollIntervalMs * (1 + pollJitterPercent / 100) > MAX_TIMEOUT_MS) {
+    throw new Error("POLL_INTERVAL_SECONDS including jitter exceeds the maximum timer delay");
+  }
+
   return {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
     contractId,
     keeperSecret,
-    pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
-    pollJitterPercent: intInRange(env, "POLL_JITTER_PERCENT", 0, 50, 0),
+    pollIntervalMs,
+    pollJitterPercent,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
   };

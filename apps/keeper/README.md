@@ -115,7 +115,7 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `CONTRACT_ID`           | -       | Deployed `subscription-manager` contract id (C... address) |
 | `KEEPER_SECRET`         | -       | Secret key of the fee-paying keeper account (S... seed) |
 | `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
-| `POLL_JITTER_PERCENT`   | 0       | Spread each poll sleep by up to this percentage (0-50), so several keepers do not move in lockstep |
+| `POLL_JITTER_PERCENT`   | 0       | Vary each delay by up to this percentage (integer 0–50). The longest delay must fit the Node.js timer limit of 2,147,483,647 ms. |
 | `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
 | `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
 
