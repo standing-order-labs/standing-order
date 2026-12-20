@@ -1,0 +1,62 @@
+{
+  "banner": {
+    "text": "Testnet only. Standing Order is unaudited. Do not use it with real funds."
+  },
+  "home": {
+    "title": "Standing Order",
+    "intro": "Pull-based recurring payments for Stellar. Merchants publish plans, subscribers opt in once, and anyone can trigger each due payment. Funds move straight from subscriber to merchant, and the contract never holds a balance.",
+    "tryItLink": "Set up a testnet wallet to try it →"
+  },
+  "contractCard": {
+    "heading": "Live contract",
+    "network": "Network",
+    "contractId": "Contract ID",
+    "notConfigured": "Not configured. Set NEXT_PUBLIC_CONTRACT_ID.",
+    "viewOnExplorer": "View on the explorer"
+  },
+  "howItWorks": {
+    "heading": "How it works",
+    "steps": [
+      { "title": "A merchant publishes a plan", "text": "The plan fixes the token, the amount and the period." },
+      {
+        "title": "A subscriber opts in once",
+        "text": "They approve a token allowance and subscribe. The first period is paid straight to the merchant."
+      },
+      {
+        "title": "Anyone triggers each due payment",
+        "text": "A keeper calls charge when a period has elapsed. The contract moves funds from subscriber to merchant and never holds a balance."
+      },
+      {
+        "title": "The subscriber can cancel at any time",
+        "text": "Cancelling stops future charges, even while the contract is paused."
+      }
+    ]
+  },
+  "allowlist": {
+    "heading": "Check a token's allow-list status",
+    "description": "This only simulates a read-only call. Nothing is signed or submitted.",
+    "label": "Token contract address",
+    "submit": "Check",
+    "invalid": "That is not a valid contract address.",
+    "allowed": "Allowed — this token can be used in a plan.",
+    "notAllowed": "Not allowed — the admin has not added this token.",
+    "error": "Could not check the token"
+  },
+  "tryIt": {
+    "title": "Try it on testnet",
+    "intro": "This page only explains how to get a testnet wallet ready. It does not ask for any wallet connection or permission.",
+    "installHeading": "1. Install Freighter",
+    "networkHeading": "2. Switch to Test Net",
+    "fundHeading": "3. Fund the account with Friendbot",
+    "outro": "Once Freighter is on Test Net and funded, you are ready to use the demo contract — no connection is requested from this page."
+  },
+  "footer": {
+    "source": "Source",
+    "architecture": "Architecture",
+    "threatModel": "Threat model",
+    "security": "Security policy"
+  },
+  "language": {
+    "switchTo": "Español"
+  }
+}

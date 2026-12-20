@@ -1,24 +1,37 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { getMessages, isLocale, type Locale } from "../../../lib/i18n";
 
-export const metadata: Metadata = {
-  title: "Try it on testnet — Standing Order",
-  description: "Set up Freighter on Stellar testnet to try the Standing Order demo.",
-  alternates: {
-    canonical: "/try-it",
-  },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  if (!isLocale(locale)) notFound();
+  const messages = getMessages(locale);
+  return {
+    title: `${messages.tryIt.title} — Standing Order`,
+    description: messages.tryIt.intro,
+    alternates: {
+      canonical: `/${locale}/try-it`,
+    },
+  };
+}
 
-export default function TryItPage() {
+export default async function TryItPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  if (!isLocale(locale)) notFound();
+  const typedLocale: Locale = locale;
+  const messages = getMessages(typedLocale).tryIt;
+
   return (
     <main>
-      <h1>Try it on testnet</h1>
-      <p>
-        This page only explains how to get a testnet wallet ready. It does not ask for any wallet
-        connection or permission.
-      </p>
+      <h1>{messages.title}</h1>
+      <p>{messages.intro}</p>
 
       <section aria-labelledby="install-heading">
-        <h2 id="install-heading">1. Install Freighter</h2>
+        <h2 id="install-heading">{messages.installHeading}</h2>
         <p>
           Install the Freighter wallet extension from the official site:{" "}
           <a href="https://www.freighter.app/" rel="noreferrer">
@@ -34,7 +47,7 @@ export default function TryItPage() {
       </section>
 
       <section aria-labelledby="network-heading">
-        <h2 id="network-heading">2. Switch to Test Net</h2>
+        <h2 id="network-heading">{messages.networkHeading}</h2>
         <p>
           Open the Freighter extension, click the network name at the top (it usually reads
           &quot;Main Net&quot;), and choose <strong>Test Net</strong> from the list. Freighter
@@ -47,7 +60,7 @@ export default function TryItPage() {
       </section>
 
       <section aria-labelledby="fund-heading">
-        <h2 id="fund-heading">3. Fund the account with Friendbot</h2>
+        <h2 id="fund-heading">{messages.fundHeading}</h2>
         <p>
           Copy your public key from Freighter (it starts with <code>G</code>), then open the
           official Stellar laboratory Friendbot at{" "}
@@ -61,10 +74,7 @@ export default function TryItPage() {
         </pre>
       </section>
 
-      <p>
-        Once Freighter is on Test Net and funded, you are ready to use the demo contract — no
-        connection is requested from this page.
-      </p>
+      <p>{messages.outro}</p>
     </main>
   );
 }

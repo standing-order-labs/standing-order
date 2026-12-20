@@ -2,10 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { isValidContractAddress } from "../lib/stellarAddress";
+import type { Messages } from "../lib/i18n";
 
 type Status = "idle" | "loading" | "allowed" | "not-allowed" | "invalid-address" | "error";
 
-export function TokenAllowlistCheck() {
+export function TokenAllowlistCheck({ messages }: { messages: Messages["allowlist"] }) {
   const [tokenId, setTokenId] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export function TokenAllowlistCheck() {
         setStatus(data.status);
       } else {
         setStatus("error");
-        setMessage(data.message ?? "Unknown error");
+        setMessage(data.message ?? null);
       }
     } catch (err) {
       setStatus("error");
@@ -41,10 +42,10 @@ export function TokenAllowlistCheck() {
 
   return (
     <section aria-labelledby="allowlist-heading" className="card">
-      <h2 id="allowlist-heading">Check a token's allow-list status</h2>
-      <p>This only simulates a read-only call. Nothing is signed or submitted.</p>
+      <h2 id="allowlist-heading">{messages.heading}</h2>
+      <p>{messages.description}</p>
       <form onSubmit={handleSubmit}>
-        <label htmlFor="token-id">Token contract address</label>
+        <label htmlFor="token-id">{messages.label}</label>
         <input
           id="token-id"
           name="token-id"
@@ -56,13 +57,18 @@ export function TokenAllowlistCheck() {
           spellCheck={false}
         />
         <button type="submit" disabled={status === "loading"}>
-          Check
+          {messages.submit}
         </button>
       </form>
-      {status === "invalid-address" && <p role="alert">That is not a valid contract address.</p>}
-      {status === "allowed" && <p role="status">Allowed — this token can be used in a plan.</p>}
-      {status === "not-allowed" && <p role="status">Not allowed — the admin has not added this token.</p>}
-      {status === "error" && <p role="alert">Could not check the token{message ? `: ${message}` : "."}</p>}
+      {status === "invalid-address" && <p role="alert">{messages.invalid}</p>}
+      {status === "allowed" && <p role="status">{messages.allowed}</p>}
+      {status === "not-allowed" && <p role="status">{messages.notAllowed}</p>}
+      {status === "error" && (
+        <p role="alert">
+          {messages.error}
+          {message ? `: ${message}` : "."}
+        </p>
+      )}
     </section>
   );
 }

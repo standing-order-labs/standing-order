@@ -1,25 +1,28 @@
 import { contractUrl, type SiteConfig } from "../lib/config";
+import type { Messages } from "../lib/i18n";
 
-export function ContractCard({ config }: { config: SiteConfig }) {
+export function ContractCard({
+  config,
+  messages,
+}: {
+  config: SiteConfig;
+  messages: Messages["contractCard"];
+}) {
   const url = contractUrl(config);
   return (
     <section aria-labelledby="contract-heading" className="card">
-      <h2 id="contract-heading">Live contract</h2>
+      <h2 id="contract-heading">{messages.heading}</h2>
       <dl>
-        <dt>Network</dt>
+        <dt>{messages.network}</dt>
         <dd>{config.network}</dd>
-        <dt>Contract ID</dt>
+        <dt>{messages.contractId}</dt>
         <dd>
-          {config.contractId ? (
-            <code>{config.contractId}</code>
-          ) : (
-            <em>Not configured. Set NEXT_PUBLIC_CONTRACT_ID.</em>
-          )}
+          {config.contractId ? <code>{config.contractId}</code> : <em>{messages.notConfigured}</em>}
         </dd>
       </dl>
       {url ? (
         <a href={url} rel="noreferrer">
-          View on the explorer
+          {messages.viewOnExplorer}
         </a>
       ) : null}
     </section>
