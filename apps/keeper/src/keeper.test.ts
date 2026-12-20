@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 
-import type { EventPage, KeeperChain, KeeperEvent } from "./chain.js";
+import { StellarChain, type EventPage, type KeeperChain, type KeeperEvent } from "./chain.js";
 import type { Logger } from "./logger.js";
-import { tick } from "./keeper.js";
+import { reconcile, tick } from "./keeper.js";
 import { EMPTY_STATE, applyEvent, loadState, saveState, type KeeperState } from "./state.js";
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {} };
@@ -223,6 +223,22 @@ describe("keeper tick charging", () => {
 });
 
 describe("keeper cursor persistence & recovery", () => {
+  it("reconciles from the contract subscription count without moving the cursor", async () => {
+    const chain = Object.assign(new FakeChain(), {
+      subscriptionCount: StellarChain.prototype.subscriptionCount,
+      async read(method: string) {
+        assert.equal(method, "subscription_count");
+        return 3n;
+      },
+    });
+    const state: KeeperState = { cursor: 42, lastEventId: "last", candidates: ["8"] };
+
+    assert.equal(await reconcile(chain, state, silent), 3);
+    assert.deepEqual(state.candidates, ["1", "2", "3"]);
+    assert.equal(state.cursor, 42);
+    assert.equal(state.lastEventId, "last");
+  });
+
   it("persists cursor and candidates across restart", async () => {
     const dir = await mkdtemp(join(tmpdir(), "keeper-test-"));
     const path = join(dir, "state.json");
