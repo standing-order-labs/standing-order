@@ -1,0 +1,31 @@
+name: SDK release tarball
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach-sdk-tarball:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install sdk devDependencies
+        working-directory: packages/sdk
+        run: npm install --no-save --ignore-scripts
+      - name: Pack SDK tarball (no publish)
+        working-directory: packages/sdk
+        run: node scripts/pack-release.mjs
+      - name: Upload tarball to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            packages/sdk/release-artifacts/*.tgz --clobber
