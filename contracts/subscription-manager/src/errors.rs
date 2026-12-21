@@ -59,4 +59,6 @@ pub enum Error {
     NoPendingMerchant = 23,
     /// `nominate_merchant` named the plan's current merchant.
     NomineeIsMerchant = 24,
+    /// A merchant attempted to subscribe to their own plan.
+    SelfSubscription = 25,
 }

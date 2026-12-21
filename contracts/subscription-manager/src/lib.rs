@@ -356,6 +356,8 @@ impl SubscriptionManager {
     /// paid now and the first charge becomes due when the trial ends. To allow
     /// later charges the subscriber must also call the token's
     /// `approve(subscriber, <this contract>, amount, live_until_ledger)`.
+    ///
+    /// Rejects `SelfSubscription` when `subscriber` is the plan's merchant.
     pub fn subscribe(env: Env, subscriber: Address, plan_id: u64) -> Result<u64, Error> {
         if storage::is_paused(&env) {
             return Err(Error::ContractPaused);
@@ -381,6 +383,8 @@ impl SubscriptionManager {
     /// `allowance` is the total token amount this contract may later pull via
     /// `charge`; it is not an unlimited approval. `live_until_ledger` is the
     /// token allowance expiration ledger.
+    ///
+    /// Rejects `SelfSubscription` when `subscriber` is the plan's merchant.
     pub fn subscribe_with_approval(
         env: Env,
         subscriber: Address,
@@ -706,6 +710,9 @@ fn subscription_plan(env: &Env, subscriber: &Address, plan_id: u64) -> Result<(P
     let plan = storage::get_plan(env, plan_id).ok_or(Error::PlanNotFound)?;
     if !plan.active {
         return Err(Error::PlanInactive);
+    }
+    if *subscriber == plan.merchant {
+        return Err(Error::SelfSubscription);
     }
     if storage::get_active_subscription(env, subscriber, plan_id).is_some() {
         return Err(Error::DuplicateActiveSubscription);
