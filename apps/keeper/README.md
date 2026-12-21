@@ -130,6 +130,8 @@ Known limits (good contributor issues): full scan every pass, no retry/backoff, 
 
 Never commit `.env`. The keeper account cannot move subscriber funds except through the contract's `charge`, but treat its secret like any key.
 
+For day-to-day operation (funding, key rotation, what each log line means, alerts, restarts and upgrades) see the [keeper operations runbook](../../docs/KEEPER_OPERATIONS.md).
+
 ## Event-driven indexing
 
 The keeper no longer scans `1..subscription_count()` on every pass. Instead, it ingests the contract's events (see [`docs/EVENT_SCHEMA.md`](../../docs/EVENT_SCHEMA.md)) and maintains a **candidate set** of active subscription ids.
