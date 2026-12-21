@@ -294,6 +294,77 @@ fn subscribe_allows_the_same_subscriber_on_different_plans() {
 }
 
 #[test]
+fn subscribe_rejects_merchant_subscribing_to_own_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+    c.token
+        .approve(&c.merchant, &c.contract_id, &PRICE, &APPROVE_UNTIL);
+
+    assert_eq!(
+        c.client.try_subscribe(&c.merchant, &plan_id),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert!(manager_events(&c).events().is_empty());
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+    assert!(c.client.list_subscriptions(&c.merchant, &0, &10).is_empty());
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.token.allowance(&c.merchant, &c.contract_id), PRICE);
+
+    // Free trials are rejected for the plan's merchant too.
+    let trial_plan = new_trial_plan(&c);
+    assert_eq!(
+        c.client.try_subscribe(&c.merchant, &trial_plan),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert!(manager_events(&c).events().is_empty());
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.client.active_subscriber_count(&trial_plan), 0);
+}
+
+#[test]
+fn subscribe_with_approval_rejects_merchant_before_approving_or_writing_state() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+
+    assert_eq!(
+        c.client
+            .try_subscribe_with_approval(&c.merchant, &plan_id, &PRICE, &APPROVE_UNTIL),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert!(manager_events(&c).events().is_empty());
+    assert_eq!(c.token.allowance(&c.merchant, &c.contract_id), 0);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+}
+
+#[test]
+fn subscribe_allows_a_merchant_to_subscribe_to_another_merchants_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let other_merchant = Address::generate(&env);
+    let other_plan = c
+        .client
+        .create_plan(&other_merchant, &c.token.address, &PRICE, &PERIOD);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+
+    let sub_id = c
+        .client
+        .subscribe_with_approval(&c.merchant, &other_plan, &PRICE, &APPROVE_UNTIL);
+
+    assert_eq!(c.client.get_subscription(&sub_id).subscriber, c.merchant);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    assert_eq!(c.token.balance(&other_merchant), PRICE);
+    assert_eq!(c.client.active_subscriber_count(&other_plan), 1);
+}
+
+#[test]
 fn subscribe_with_approval_pays_and_grants_future_allowance_under_one_auth() {
     let env = Env::default();
     let c = setup(&env);
@@ -1282,6 +1353,7 @@ fn new_error_codes_are_stable() {
     assert_eq!(Error::SubscriberMismatch as u32, 22);
     assert_eq!(Error::NoPendingMerchant as u32, 23);
     assert_eq!(Error::NomineeIsMerchant as u32, 24);
+    assert_eq!(Error::SelfSubscription as u32, 25);
 }
 
 // ------------------------------------------------------------ subscriber cap
@@ -3259,6 +3331,63 @@ fn a_pending_nomination_ttl_is_extended_when_read() {
         .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
     assert_eq!(c.client.get_pending_merchant(&plan_id), Some(nominee));
     assert_eq!(ttl(), 30 * day_in_ledgers);
+}
+
+#[test]
+fn self_subscription_follows_the_current_merchant_after_plan_transfer() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let new_merchant = Address::generate(&env);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+    c.token_admin.mint(&new_merchant, &(PRICE * 2));
+
+    transfer_plan(&c, plan_id, &new_merchant);
+
+    // The new merchant cannot subscribe to the plan they now own.
+    assert_eq!(
+        c.client.try_subscribe(&new_merchant, &plan_id),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert_eq!(
+        c.client
+            .try_subscribe_with_approval(&new_merchant, &plan_id, &PRICE, &APPROVE_UNTIL),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert_eq!(c.token.allowance(&new_merchant, &c.contract_id), 0);
+
+    // The previous merchant is no longer the payee and can now subscribe.
+    let sub_id = c
+        .client
+        .subscribe_with_approval(&c.merchant, &plan_id, &PRICE, &APPROVE_UNTIL);
+    assert_eq!(c.client.get_subscription(&sub_id).subscriber, c.merchant);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    assert_eq!(c.token.balance(&new_merchant), PRICE * 3);
+}
+
+#[test]
+fn plan_transfer_to_an_existing_subscriber_keeps_their_subscription_and_blocks_resubscribe() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    transfer_plan(&c, plan_id, &c.subscriber);
+
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Active
+    );
+    c.client.cancel(&sub_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Cancelled
+    );
+
+    assert_eq!(
+        c.client.try_subscribe(&c.subscriber, &plan_id),
+        Err(Ok(Error::SelfSubscription))
+    );
 }
 
 // ------------------------------------------------------------- re-entrancy
