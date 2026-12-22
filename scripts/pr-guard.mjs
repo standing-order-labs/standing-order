@@ -37,6 +37,10 @@ const BIDI = /[\u202A-\u202E\u2066-\u2069]/;
 // Runs of variation selectors render as nothing and have been used to smuggle encoded payloads.
 const INVISIBLE_PAYLOAD = /[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]{4,}/u;
 const MAX_REPEATS = 3;
+// Long lines are scanned in overlapping pieces, so a crafted line cannot make a pattern run for minutes.
+const PIECE = 4000;
+const OVERLAP = 1000;
+const LONG_LINE = 20000;
 
 const isMarkdown = (p) => p.toLowerCase().endsWith(".md");
 const isMedia = (p) => /\.(png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|mp4|webm|pdf)$/i.test(p);
@@ -56,6 +60,16 @@ const PREFIX = String.raw`(?:(?:sudo|env|exec|nohup)\s+(?:-\S+\s+)*)*(?:\/\S*\/)
 const PIPED_SHELL = String.raw`\|\s*${PREFIX}(?:(?:ba|z|da|k)?sh\b(?!\.)|(?:python[\d.]*|node|perl|ruby)(?:\s+-)?\s*(?:$|[;&|"'\x60)]))`;
 const SUBSHELL = String.raw`(?:\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*|\beval\s+|\bsource\s+|(?:^|[\s;&])\.\s+)["']?(?:\$\(|<\(|\x60)\s*`;
 const DECODE = String.raw`(?:\bbase64\s+(?:-\w+\s+)*(?:-d\w*|-D|-\w*d\b|--decode)|\bopenssl\s+(?:enc\s+)?-?base64\b[^|]*\s-d\b|\bxxd\s+(?:-\w+\s+)*-(?:r|p\w*r)\w*)`;
+function pieces(text) {
+  if (text.length <= PIECE) {
+    return [text];
+  }
+  const result = [];
+  for (let start = 0; start < text.length; start += PIECE - OVERLAP) {
+    result.push(text.slice(start, start + PIECE));
+  }
+  return result;
+}
 const re = (source, flags) => new RegExp(source, flags);
 
 const PIPE_TO_SHELL = re(String.raw`\b(?:curl|wget)\b.*${PIPED_SHELL}`);
@@ -77,17 +91,23 @@ const EXFIL = re(`(^|[^\\w-])(${DATA_ENDPOINTS.join("|")})(?![\\w-])`, "i");
 // eval, Function and string-compiling equivalents. Method names such as page.$eval() are not matched.
 const DYNAMIC_CODE = re(
   [
-    String.raw`(?<![\w$.])eval\s*(?:\?\.)?\(`,
+    String.raw`(?<![\w$.])eval\s*(?:\?\.)?\((?!\s*\))`,
+    String.raw`=\s*eval\s*(?:[;,)]|$)`,
+    String.raw`=>\s*\{\s*\}\s*\)\s*\.constructor\b`,
+    String.raw`\b(?:globalThis|window|global)\s*\[[^\]\"'\x60]+\]\s*\(`,
+    String.raw`\bset(?:Timeout|Interval)\s*\(\s*(?:[\"'\x60]|atob\b)`,
     String.raw`\b(?:globalThis|window|global|self)\s*(?:\.\s*(?:eval|Function)\b|\[\s*["'\x60](?:eval|Function)["'\x60]\s*\])`,
     String.raw`\(\s*0\s*,\s*eval\s*\)`,
-    String.raw`\bnew\s+Function\s*\(`,
+    String.raw`\bnew\s+Function\s*\((?!\s*\))`,
     String.raw`(?<![\w$.])Function\s*\(\s*["'\x60\w]`,
     String.raw`\.constructor\s*\(\s*["'\x60]`,
     String.raw`\bvm\s*\.\s*(?:runIn\w*Context|compileFunction|Script)\b`,
     String.raw`\b(?:import|require)\s*\(\s*(?:["'\x60]data:|atob\b|Buffer\.from\b)`,
   ].join("|"),
 );
-const DECODER = /\batob\s*\(|\bBuffer\.from\s*\([^)]*,\s*["'`](base64(url)?|hex)["'`]|\bString\.fromCharCode\b|\bunescape\s*\(/;
+const DECODER = /\bdata:[^"'`]{0,60};base64|\batob\s*\(|\bBuffer\.from\s*\([^)]*,\s*["'`](base64(url)?|hex)["'`]|\bString\.fromCharCode\b|\bunescape\s*\(/;
+// A whole-line comment cannot run. The exclusions are ways to end a comment within the line.
+const isJsComment = (l) => /^\s*\/\//.test(l) && !/\*\/|[\r\u2028\u2029]/.test(l);
 const REMOTE_FETCH = /(?<![\w$.])fetch\s*\(|\baxios\b|\bhttps?\.(get|request)\s*\(|\bXMLHttpRequest\b/;
 
 const NPM_REGISTRY = "https://registry.npmjs.org/";
@@ -104,7 +124,7 @@ const hasLockfileProblem = (l) => {
 
 // npm records workspace packages as links to a folder in this repository, for example "packages/sdk".
 function isTrustedResolved(value) {
-  return value.startsWith(NPM_REGISTRY) || (/^(apps|packages)\/[\w@./-]+$/.test(value) && !value.includes(".."));
+  return !/\.\.|%2e|\\/i.test(value) && (value.startsWith(NPM_REGISTRY) || /^(apps|packages)\/[\w@./-]+$/.test(value));
 }
 
 const RULES = [
@@ -317,20 +337,20 @@ const RULES = [
     severity: "high",
     message: "Runs decoded or downloaded text as code",
     appliesTo: notLock,
-    test: (l) => DYNAMIC_CODE.test(l) && (DECODER.test(l) || REMOTE_FETCH.test(l)),
+    test: (l) => !isJsComment(l) && DYNAMIC_CODE.test(l) && (DECODER.test(l) || REMOTE_FETCH.test(l)),
   },
   {
     id: "dynamic-eval",
     severity: "medium",
     message: "Uses eval, Function or another way of running text as code",
     appliesTo: isJs,
-    test: (l) => DYNAMIC_CODE.test(l),
+    test: (l) => !isJsComment(l) && DYNAMIC_CODE.test(l),
   },
   {
     id: "child-process",
     severity: "medium",
     message: "Runs child processes",
-    appliesTo: (p) => isJs(p) || isRust(p),
+    appliesTo: (p) => isJs(p) || isRust(p) || isPackageJson(p),
     test: (l) => /["'`](node:)?child_process["'`]|\bprocess::Command\b/.test(l),
   },
   {
@@ -388,11 +408,12 @@ export function scanLine(path, text) {
     return findings;
   }
   const isComment = /^\s*#/.test(text);
+  const parts = pieces(text);
   for (const rule of RULES) {
     if ((rule.appliesTo && !rule.appliesTo(path)) || (rule.skipComments && isComment)) {
       continue;
     }
-    if (rule.test(text)) {
+    if (parts.some((part) => rule.test(part))) {
       findings.push({ rule: rule.id, severity: rule.severity, message: rule.message });
     }
   }
@@ -411,6 +432,7 @@ export function joinContinuations(path, lines) {
     const continues =
       previous !== null &&
       line === previous.line + 1 &&
+      last.text.length < PIECE &&
       (/\\$/.test(previous.text) || /(&&|[^:\s]\s*\|)\s*$/.test(previous.text) || /^\s*(\||&&)/.test(text));
     if (continues) {
       last.text = `${last.text.replace(/\\$/, "")} ${text.trim()}`;
@@ -424,35 +446,68 @@ export function joinContinuations(path, lines) {
 
 const GITHUB_HOSTS = /^(api\.|uploads\.)?github\.com$/;
 
+const SECRET = String.raw`\$\{\{[^}]*\b(?:secrets\s*[.[]|github\.token)`;
+const SECRET_NAME = re(String.raw`([A-Za-z_]\w*)["']?\s*:\s*["']?[^:,{}$]*${SECRET}`, "g");
+const SECRET_USE = re(SECRET);
+const NETWORK = /\b(curl|wget|nc|ncat)\b|\bfetch\s*\(|\bhttps?\.(get|request)\s*\(|\brequests\.\w+\s*\(|\burllib\b|\/dev\/tcp\//;
+const REROUTED = /\s(-x|--proxy|--resolve|--connect-to)\b/;
+
 // Finds commands that send a secret to a host other than GitHub, including through an env variable.
 function secretSenders(content) {
-  const lines = joinContinuations("workflow", content.split("\n").map((text, i) => ({ line: i + 1, text: text.replace(/\r$/, "") })));
-  const names = new Set();
-  for (const { text } of lines) {
-    const match = /^\s*(?:-\s+)?["']?([A-Za-z_]\w*)["']?\s*:.*\$\{\{[^}]*\b(secrets\s*[.[]|github\.token)/.exec(text);
-    if (match) {
-      names.add(match[1]);
-    }
-  }
+  const lines = joinContinuations(
+    "workflow",
+    content.split("\n").map((text, i) => ({ line: i + 1, text: text.replace(/\r$/, "") })),
+  ).flatMap(({ line, text }) => pieces(text).map((part) => ({ line, text: part })));
+  const names = new Set(lines.flatMap(({ text }) => [...text.matchAll(SECRET_NAME)].map((m) => m[1])));
   return lines.filter(({ text }) => {
     if (/^\s*#/.test(text)) {
       return false;
     }
-    const usesSecret =
-      /\$\{\{[^}]*\b(secrets\s*[.[]|github\.token)/.test(text) ||
-      [...text.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => names.has(m[1]));
-    if (!usesSecret) {
+    const variables = [...text.matchAll(/(?:\$\{?|\bprocess\.env\.|\benviron\b\W{1,8}(?:get\W{1,4})?)([A-Za-z_]\w*)/g)];
+    if (!SECRET_USE.test(text) && !variables.some((m) => names.has(m[1]))) {
       return false;
     }
     if (/\|.*\b(base64|xxd|rev|od|hexdump)\b/.test(text)) {
       return true;
     }
-    if (!/\b(curl|wget|nc|ncat)\b/.test(text)) {
+    if (!NETWORK.test(text)) {
       return false;
     }
     const hosts = [...text.matchAll(/https?:\/\/([^/\s"'?#]+)/g)].map((m) => m[1]);
-    return hosts.length === 0 || hosts.some((host) => !GITHUB_HOSTS.test(host));
+    return hosts.length === 0 || REROUTED.test(text) || hosts.some((host) => !GITHUB_HOSTS.test(host));
   });
+}
+
+// Finds downloads that are saved to a file or variable on one line and run on a later one.
+function delayedDownloads(path, lines) {
+  const files = new Set();
+  const names = new Set();
+  const found = [];
+  for (const { line, text } of joinContinuations(path, lines).flatMap((l) => pieces(l.text).map((text) => ({ line: l.line, text })))) {
+    if (/^\s*#/.test(text)) {
+      continue;
+    }
+    const run = /(?:^|[\s;&|])(?:(?:ba|z|da)?sh|source|\.|chmod\s+(?:\+x|[0-7]{3,4}))\s+["']?([^\s"';&|]+)/.exec(text);
+    if (run && files.has(run[1])) {
+      found.push({ line, rule: "download-then-run", severity: "medium", message: "Runs a file that was downloaded earlier" });
+    }
+    if (/\b(eval|(ba|z|da)?sh\s+-c|(ba|z|da)?sh\s*<<<)/.test(text) && [...text.matchAll(/\$\{?([A-Za-z_]\w*)/g)].some((m) => names.has(m[1]))) {
+      found.push({ line, rule: "pipe-to-shell", severity: "high", message: "Runs text that was downloaded into a variable" });
+    }
+    if (/\b(curl|wget)\b/.test(text)) {
+      for (const m of text.matchAll(/(?:\s-\w*[oO]\s*|\s--output[\s=]|>\s*)["']?([^\s"';&|]+)/g)) {
+        files.add(m[1]);
+      }
+      const variable = /\b([A-Za-z_]\w*)=["']?(?:\$\(|`)\s*(?:curl|wget)\b/.exec(text);
+      if (variable) {
+        names.add(variable[1]);
+        if (new RegExp(`;.*\\b(eval|sh\\s+-c)\\b.*\\$\\{?${variable[1]}\\b`).test(text)) {
+          found.push({ line, rule: "pipe-to-shell", severity: "high", message: "Runs text that was downloaded into a variable" });
+        }
+      }
+    }
+  }
+  return found;
 }
 
 function parseJson(text) {
@@ -544,6 +599,19 @@ export function scanFile(path, { before = "", after = "", lines = [] }) {
     }
   }
 
+  if (notLock(path)) {
+    const long = lines.find(({ text }) => text.length > LONG_LINE);
+    if (long) {
+      const severity = isWorkflow(path) || /\.sh$/.test(path) ? "high" : "medium";
+      add({ rule: "very-long-line", severity, message: "Contains an extremely long line, which cannot be reviewed or fully checked" }, long.line);
+    }
+  }
+  if (isWorkflow(path) || /(\.(sh|bash|ya?ml)|(^|\/)(Makefile|Dockerfile[^/]*))$/.test(path)) {
+    for (const problem of delayedDownloads(path, lines)) {
+      add(problem, problem.line);
+    }
+  }
+
   if (isWorkflow(path)) {
     const find = (content) =>
       secretSenders(content).map(({ line, text }) => ({
@@ -562,15 +630,15 @@ export function scanFile(path, { before = "", after = "", lines = [] }) {
   }
 
   if (isJs(path)) {
-    const text = lines.map((l) => l.text).join("\n");
+    const has = (pattern) => (l) => !isJsComment(l.text) && pieces(l.text).some((part) => pattern.test(part));
     const sameLine = lines.some((l) => scanLine(path, l.text).some((f) => f.rule === "encoded-eval"));
-    if (!sameLine && DYNAMIC_CODE.test(text) && (DECODER.test(text) || REMOTE_FETCH.test(text))) {
+    if (!sameLine && lines.some(has(DYNAMIC_CODE)) && (lines.some(has(DECODER)) || lines.some(has(REMOTE_FETCH)))) {
       add(
         { rule: "encoded-eval", severity: "high", message: "Runs text as code in a file that also decodes or downloads data" },
-        lines.find((l) => DYNAMIC_CODE.test(l.text))?.line,
+        lines.find(has(DYNAMIC_CODE))?.line,
       );
     }
-    const mangled = text.match(/\b_0x[0-9a-f]{3,}\b/gi) ?? [];
+    const mangled = lines.flatMap((l) => l.text.match(/\b_0x[0-9a-f]{3,}\b/gi) ?? []);
     if (mangled.length >= 3) {
       add(
         { rule: "obfuscated-code", severity: "high", message: "Looks like the output of a JavaScript obfuscator" },
