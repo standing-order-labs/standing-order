@@ -8,6 +8,13 @@ export interface Logger {
   info(msg: string, fields?: Fields): void;
   warn(msg: string, fields?: Fields): void;
   error(msg: string, fields?: Fields): void;
+  metric?(name: string, fields?: Fields): void;
+}
+
+function serialize(payload: Record<string, unknown>): string {
+  return JSON.stringify(payload, (_key, value) =>
+    typeof value === "bigint" ? value.toString() : value,
+  );
 }
 
 /** Parse LOG_LEVEL. Empty or unset is `info`; anything else unknown throws. */
@@ -36,11 +43,12 @@ export function createLogger(threshold: Level = "info", sink: Sink = consoleSink
   const state = { level: threshold };
   const emit = (level: Level, msg: string, fields: Fields = {}): void => {
     if (!isEnabled(level, state.level)) return;
-    const line = JSON.stringify(
-      { time: new Date().toISOString(), level, msg, ...fields },
-      (_key, value) => (typeof value === "bigint" ? value.toString() : value),
-    );
-    sink(level, line);
+    sink(level, serialize({ time: new Date().toISOString(), level, msg, ...fields }));
+  };
+  // Metrics are info-level lines, so LOG_LEVEL applies to them too.
+  const emitMetric = (name: string, fields: Fields = {}): void => {
+    if (!isEnabled("info", state.level)) return;
+    sink("info", serialize({ time: new Date().toISOString(), level: "info", kind: "metric", metric: name, ...fields }));
   };
   return {
     get level() {
@@ -53,6 +61,7 @@ export function createLogger(threshold: Level = "info", sink: Sink = consoleSink
     info: (msg, fields) => emit("info", msg, fields),
     warn: (msg, fields) => emit("warn", msg, fields),
     error: (msg, fields) => emit("error", msg, fields),
+    metric: (name, fields) => emitMetric(name, fields),
   };
 }
 

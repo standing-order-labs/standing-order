@@ -11,6 +11,138 @@ import {
 import type { Config } from "./config.js";
 import { sleep } from "./util.js";
 
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "ESOCKETTIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "ABORT_ERR",
+]);
+
+const TRANSIENT_MESSAGE_PATTERNS = [
+  /\bfetch failed\b/i,
+  /\bnetwork error\b/i,
+  /\bsocket hang up\b/i,
+  /\btimed out\b/i,
+  /\btimeout\b/i,
+  /\beconnreset\b/i,
+  /\beconnrefused\b/i,
+  /\betimedout\b/i,
+  /\btry_again_later\b/i,
+  /\brate limit\b/i,
+  /\btoo many requests\b/i,
+  /\bservice unavailable\b/i,
+  /\bbad gateway\b/i,
+  /\bgateway timeout\b/i,
+  /\btemporarily unavailable\b/i,
+];
+
+/** Base RPC error carrying explicit transient vs permanent retry classification. */
+export class RpcError extends Error {
+  readonly transient: boolean;
+
+  constructor(message: string, transient: boolean, options?: ErrorOptions) {
+    super(message, options);
+    this.name = transient ? "TransientRpcError" : "PermanentRpcError";
+    this.transient = transient;
+  }
+}
+
+/** Temporary RPC/network failure that is safe to retry with backoff. */
+export class TransientRpcError extends RpcError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, true, options);
+  }
+}
+
+/** Non-retryable RPC, simulation, or contract execution failure. */
+export class PermanentRpcError extends RpcError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, false, options);
+  }
+}
+
+function extractHttpStatus(err: Record<string, unknown>): number | undefined {
+  for (const candidate of [err.status, err.statusCode]) {
+    if (typeof candidate === "number") {
+      return candidate;
+    }
+  }
+  if (typeof err.response === "object" && err.response !== null) {
+    const responseStatus = (err.response as Record<string, unknown>).status;
+    if (typeof responseStatus === "number") {
+      return responseStatus;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Classify whether an error from an RPC call is transient (retryable) or permanent.
+ * Unknown errors fail closed as permanent so we never retry indefinitely on logic bugs.
+ */
+export function isTransientRpcError(err: unknown, seen = new Set<unknown>()): boolean {
+  if (err === null || err === undefined) {
+    return false;
+  }
+  if (typeof err === "string") {
+    return TRANSIENT_MESSAGE_PATTERNS.some((pattern) => pattern.test(err));
+  }
+  if (typeof err !== "object" || seen.has(err)) {
+    return false;
+  }
+  seen.add(err);
+
+  if (err instanceof RpcError) {
+    return err.transient;
+  }
+
+  const record = err as Record<string, unknown>;
+  if (typeof record.transient === "boolean") {
+    return record.transient;
+  }
+
+  const status = extractHttpStatus(record);
+  if (status !== undefined) {
+    return status === 408 || status === 425 || status === 429 || (status >= 500 && status < 600);
+  }
+
+  if (typeof record.code === "number") {
+    return record.code === -32603 || (record.code <= -32000 && record.code >= -32099);
+  }
+  if (typeof record.code === "string" && TRANSIENT_NETWORK_CODES.has(record.code)) {
+    return true;
+  }
+
+  if (err instanceof Error) {
+    if (err.name === "AbortError" || err.name === "TimeoutError") {
+      return true;
+    }
+    if (TRANSIENT_MESSAGE_PATTERNS.some((pattern) => pattern.test(err.message))) {
+      return true;
+    }
+  }
+
+  if (record.cause !== undefined && isTransientRpcError(record.cause, seen)) {
+    return true;
+  }
+  if (Array.isArray(record.errors)) {
+    return record.errors.some((nested) => isTransientRpcError(nested, seen));
+  }
+
+  return false;
+}
+
 /** Contract events the keeper cares about, as emitted by subscription-manager. */
 export type KeeperEventName =
   | "subscribed"
@@ -132,10 +264,10 @@ export class StellarChain implements KeeperChain {
     const tx = await this.buildTx(method, args);
     const sim = await this.server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim)) {
-      throw new Error(`simulation of ${method} failed: ${sim.error}`);
+      throw new PermanentRpcError(`simulation of ${method} failed: ${sim.error}`);
     }
     if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
-      throw new Error(`simulation of ${method} returned no result`);
+      throw new PermanentRpcError(`simulation of ${method} returned no result`);
     }
     return scValToNative(sim.result.retval) as T;
   }
@@ -145,8 +277,11 @@ export class StellarChain implements KeeperChain {
     const prepared = await this.server.prepareTransaction(tx);
     prepared.sign(this.keypair);
     const sent = await this.server.sendTransaction(prepared);
-    if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") {
-      throw new Error(`sendTransaction for ${method} returned ${sent.status}`);
+    if (sent.status === "TRY_AGAIN_LATER") {
+      throw new TransientRpcError(`sendTransaction for ${method} returned ${sent.status}`);
+    }
+    if (sent.status === "ERROR") {
+      throw new PermanentRpcError(`sendTransaction for ${method} returned ${sent.status}`);
     }
     await this.waitForTx(sent.hash);
     return sent.hash;
@@ -159,11 +294,11 @@ export class StellarChain implements KeeperChain {
         return;
       }
       if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
-        throw new Error(`transaction ${hash} failed on-chain`);
+        throw new PermanentRpcError(`transaction ${hash} failed on-chain`);
       }
       await sleep(1000);
     }
-    throw new Error(`transaction ${hash} was not confirmed in time`);
+    throw new TransientRpcError(`transaction ${hash} was not confirmed in time`);
   }
 
   /** The RPC's network passphrase, for the startup check (#157). */

@@ -1,6 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { loadConfig } from "./config.js";
+import {
+  createStartupSummary,
+  DEFAULT_HEALTH_HOST,
+  DEFAULT_HEALTH_PORT,
+  DEFAULT_RPC_MAX_ATTEMPTS,
+  DEFAULT_RPC_RETRY_BASE_DELAY_MS,
+  DEFAULT_RPC_RETRY_MAX_DELAY_MS,
+  loadConfig,
+} from "./config.js";
 
 const VALID_CONTRACT_ID = "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW";
 const VALID_SECRET = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
@@ -77,6 +85,84 @@ describe("loadConfig", () => {
       () => loadConfig(baseEnv({ KEEPER_SECRET: "" })),
       /Missing required environment variable KEEPER_SECRET/,
     );
+  });
+
+  it("uses documented health endpoint defaults and validates overrides", () => {
+    const defaults = loadConfig(baseEnv());
+    assert.equal(defaults.healthHost, DEFAULT_HEALTH_HOST);
+    assert.equal(defaults.healthPort, DEFAULT_HEALTH_PORT);
+
+    const custom = loadConfig(baseEnv({ HEALTH_HOST: "0.0.0.0", HEALTH_PORT: "9090" }));
+    assert.equal(custom.healthHost, "0.0.0.0");
+    assert.equal(custom.healthPort, 9090);
+
+    const disabled = loadConfig(baseEnv({ HEALTH_PORT: "0" }));
+    assert.equal(disabled.healthPort, 0);
+
+    for (const badPort of ["-1", "65536", "abc"]) {
+      assert.throws(
+        () => loadConfig(baseEnv({ HEALTH_PORT: badPort })),
+        /HEALTH_PORT must be an integer between 0 and 65535/,
+      );
+    }
+  });
+
+  it("uses documented retry defaults when retry env vars are omitted", () => {
+    const cfg = loadConfig(baseEnv());
+    assert.equal(cfg.rpcMaxAttempts, DEFAULT_RPC_MAX_ATTEMPTS);
+    assert.equal(cfg.rpcRetryBaseDelayMs, DEFAULT_RPC_RETRY_BASE_DELAY_MS);
+    assert.equal(cfg.rpcRetryMaxDelayMs, DEFAULT_RPC_RETRY_MAX_DELAY_MS);
+  });
+
+  it("parses custom retry settings and rejects invalid bounds", () => {
+    const cfg = loadConfig(
+      baseEnv({
+        RPC_MAX_ATTEMPTS: "6",
+        RPC_RETRY_BASE_DELAY_MS: "200",
+        RPC_RETRY_MAX_DELAY_MS: "2000",
+      }),
+    );
+    assert.equal(cfg.rpcMaxAttempts, 6);
+    assert.equal(cfg.rpcRetryBaseDelayMs, 200);
+    assert.equal(cfg.rpcRetryMaxDelayMs, 2000);
+
+    assert.throws(
+      () => loadConfig(baseEnv({ RPC_MAX_ATTEMPTS: "0" })),
+      /RPC_MAX_ATTEMPTS must be a positive integer/,
+    );
+    assert.throws(
+      () =>
+        loadConfig(
+          baseEnv({
+            RPC_RETRY_BASE_DELAY_MS: "1000",
+            RPC_RETRY_MAX_DELAY_MS: "500",
+          }),
+        ),
+      /RPC_RETRY_MAX_DELAY_MS \(500\) must be >= RPC_RETRY_BASE_DELAY_MS \(1000\)/,
+    );
+  });
+
+  it("loads the shutdown grace period with a 30-second default", () => {
+    assert.equal(loadConfig(baseEnv()).shutdownGraceSeconds, 30);
+    assert.equal(loadConfig(baseEnv({ SHUTDOWN_GRACE_SECONDS: "45" })).shutdownGraceSeconds, 45);
+  });
+});
+
+describe("createStartupSummary", () => {
+  it("includes non-secret configuration and omits secrets and RPC credentials", () => {
+    const secret = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
+    const rpcUrl = "https://rpc-user:rpc-password@example.test/path";
+    const cfg = loadConfig(baseEnv({ KEEPER_SECRET: secret, STELLAR_RPC_URL: rpcUrl }));
+    const summary = JSON.stringify(createStartupSummary(cfg, "/var/lib/keeper/state.json"));
+
+    assert.match(summary, /"network":"testnet"/);
+    assert.match(summary, /"contractId":"CCV2/);
+    assert.match(summary, /"pollIntervalSeconds":60/);
+    assert.match(summary, /"chargeLimit":25/);
+    assert.match(summary, /"dryRun":false/);
+    assert.match(summary, /"statePath":"\/var\/lib\/keeper\/state.json"/);
+    assert.ok(!summary.includes(secret), "summary must not contain the keeper secret");
+    assert.ok(!summary.includes(rpcUrl), "summary must not contain the RPC URL or credentials");
   });
 });
 
