@@ -8,10 +8,12 @@ A shared contract needs an emergency stop and a way to restrict tokens. Powerful
 
 ## Decision
 
-Keep the admin small: initialize once, transfer in two steps, pause and unpause, and manage the token allow-list. While paused, `create_plan`, `subscribe` and `charge` are blocked; `cancel` always works. The admin cannot move funds, edit plans or edit subscriptions, and there is no upgrade path.
+Keep the admin small: set once in the constructor at deployment, transfer in two steps, pause and unpause, and manage the token allow-list. While paused, `create_plan`, `subscribe` and `charge` are blocked; `cancel` always works. The admin cannot move funds, edit plans or edit subscriptions, and there is no upgrade path.
+
+**Breaking change:** the admin used to be set by a separate `init_admin` call after deployment, which left a window where anyone could front-run it and claim the role first (`docs/THREAT_MODEL.md`, item 6). It is now a constructor argument, set atomically in the same transaction as deployment; `init_admin` no longer exists. Deployment and setup tooling (`scripts/deploy.sh`, `scripts/testnet-setup.sh`) were updated accordingly, and the previous error code 10 (`AdminAlreadyInitialized`) is retired, not reused.
 
 ## Consequences
 
 - A compromised admin can pause the contract or change the allow-list for new plans, but cannot take funds.
-- Initialization is a separate call after deployment, so the first caller becomes admin. Moving this into a constructor is planned (see `docs/THREAT_MODEL.md`, item 6).
-- Mainnet should use a multisig or similarly protected admin address.
+- There is no longer any window between deployment and admin assignment, and no entry point to reset the admin outside the two-step `nominate_admin` / `accept_admin` transfer.
+- Mainnet should use a multisig or similarly protected admin address, supplied as the constructor argument at deployment.

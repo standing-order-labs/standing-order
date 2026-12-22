@@ -1,0 +1,146 @@
+# Kubernetes example: run the Standing Order keeper once (`--once`) on a
+# schedule. Apply with:
+#
+#   kubectl create namespace standing-order
+#   kubectl -n standing-order create secret generic standing-order-keeper \
+#     --from-literal=KEEPER_SECRET="$(cat keeper-secret.txt)"
+#   kubectl -n standing-order apply -f deploy/cronjob.yaml
+#
+# Creating the Secret with `kubectl create secret` keeps the key out of this
+# file and out of git. The Secret manifest below is only a template: if you
+# use it instead, fill it in outside version control.
+#
+# USE A TESTNET-ONLY KEY. KEEPER_SECRET pays the fee of every `charge`
+# transaction. Give the keeper its own account, funded with only what fees
+# need, and never reuse a key that holds funds or has admin rights on mainnet.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: standing-order-keeper
+  labels:
+    app.kubernetes.io/name: standing-order-keeper
+type: Opaque
+stringData:
+  # Placeholder: the keeper refuses to start until this is a valid S... seed.
+  KEEPER_SECRET: "REPLACE_WITH_A_TESTNET_ONLY_S_SEED"
+---
+# Non-secret settings (see the Configuration table in apps/keeper/README.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: standing-order-keeper
+  labels:
+    app.kubernetes.io/name: standing-order-keeper
+data:
+  STELLAR_RPC_URL: "https://soroban-testnet.stellar.org"
+  NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
+  # The v0.2.0 testnet deployment (docs/deployments/testnet.md).
+  CONTRACT_ID: "CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4"
+  MAX_CHARGES_PER_TICK: "25"
+  # Start with "true" (log due subscriptions, send nothing), then switch.
+  DRY_RUN: "true"
+  # On the state volume below, so the cursor survives between runs.
+  KEEPER_STATE_PATH: "/data/keeper-state.json"
+---
+# State (cursor and candidate set) persists here between runs. Without it,
+# every run starts with a full bootstrap scan. The state file is a few KB.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: standing-order-keeper-state
+  labels:
+    app.kubernetes.io/name: standing-order-keeper
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 64Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: standing-order-keeper
+  labels:
+    app.kubernetes.io/name: standing-order-keeper
+spec:
+  # Every 5 minutes. `charge` stays due until someone calls it, so a few
+  # minutes' delay is harmless; keep the interval longer than a pass takes.
+  schedule: "*/5 * * * *"
+  timeZone: "Etc/UTC"
+  # One keeper at a time: two concurrent passes would race on the state file
+  # and submit duplicate charge attempts. A run that is still going makes the
+  # next one wait for the following slot.
+  concurrencyPolicy: Forbid
+  # A run that could not start within this window is skipped, not queued.
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Don't retry a failed pass; the next scheduled run picks up whatever is
+      # still due.
+      backoffLimit: 0
+      # Kill a stuck pass well before the next slot.
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: standing-order-keeper
+        spec:
+          restartPolicy: Never
+          # The keeper only calls the Stellar RPC; it needs no API access.
+          automountServiceAccountToken: false
+          securityContext:
+            # The image's unprivileged `node` user. fsGroup makes the volume
+            # writable by it.
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: keeper
+              # Build it from the repository root and push it to your own
+              # registry (no official image is published):
+              #   docker build -f apps/keeper/Dockerfile -t <registry>/standing-order-keeper:<tag> .
+              image: standing-order-keeper:latest
+              imagePullPolicy: IfNotPresent
+              args: ["--once"]
+              envFrom:
+                - configMapRef:
+                    name: standing-order-keeper
+              env:
+                - name: KEEPER_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: standing-order-keeper
+                      key: KEEPER_SECRET
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: state
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: state
+              persistentVolumeClaim:
+                claimName: standing-order-keeper-state
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
