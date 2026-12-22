@@ -4,6 +4,7 @@
 | -------- | -------------- |
 | [API.md](API.md) | Every public contract function: caller, parameters, errors, events, pause behavior |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
+| [STORAGE.md](STORAGE.md) | Every contract storage key, value type, scope and TTL behavior |
 | [FLOWS.md](FLOWS.md) | Sequence diagrams for subscribe, charge, cancel and pause |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
 | [adr/](adr/README.md) | Design decisions and their trade-offs |
