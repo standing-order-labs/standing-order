@@ -1,5 +1,9 @@
 import { StrKey } from "@stellar/stellar-sdk";
 
+export const DEFAULT_RPC_MAX_ATTEMPTS = 4;
+export const DEFAULT_RPC_RETRY_BASE_DELAY_MS = 500;
+export const DEFAULT_RPC_RETRY_MAX_DELAY_MS = 5000;
+
 export interface Config {
   rpcUrl: string;
   networkPassphrase: string;
@@ -9,6 +13,9 @@ export interface Config {
   maxChargesPerTick: number;
   shutdownGraceSeconds: number;
   dryRun: boolean;
+  rpcMaxAttempts: number;
+  rpcRetryBaseDelayMs: number;
+  rpcRetryMaxDelayMs: number;
 }
 
 export interface StartupSummary {
@@ -68,6 +75,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("KEEPER_SECRET is not a valid secret key");
   }
 
+  const rpcMaxAttempts = positiveInt(env, "RPC_MAX_ATTEMPTS", DEFAULT_RPC_MAX_ATTEMPTS);
+  const rpcRetryBaseDelayMs = positiveInt(
+    env,
+    "RPC_RETRY_BASE_DELAY_MS",
+    DEFAULT_RPC_RETRY_BASE_DELAY_MS,
+  );
+  const maxDelayFallback = Math.max(DEFAULT_RPC_RETRY_MAX_DELAY_MS, rpcRetryBaseDelayMs);
+  const rpcRetryMaxDelayMs = positiveInt(env, "RPC_RETRY_MAX_DELAY_MS", maxDelayFallback);
+  if (rpcRetryMaxDelayMs < rpcRetryBaseDelayMs) {
+    throw new Error(
+      `RPC_RETRY_MAX_DELAY_MS (${rpcRetryMaxDelayMs}) must be >= RPC_RETRY_BASE_DELAY_MS (${rpcRetryBaseDelayMs})`,
+    );
+  }
+
   return {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
@@ -77,5 +98,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     shutdownGraceSeconds: positiveInt(env, "SHUTDOWN_GRACE_SECONDS", 30),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    rpcMaxAttempts,
+    rpcRetryBaseDelayMs,
+    rpcRetryMaxDelayMs,
   };
 }

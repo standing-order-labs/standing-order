@@ -4,12 +4,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 
-import type { EventPage, KeeperChain, KeeperEvent } from "./chain.js";
+import {
+  PermanentRpcError,
+  TransientRpcError,
+  isTransientRpcError,
+  type EventPage,
+  type KeeperChain,
+  type KeeperEvent,
+} from "./chain.js";
 import type { Logger } from "./logger.js";
-import { tick } from "./keeper.js";
+import { backoffDelayMs, reconcile, tick } from "./keeper.js";
 import { EMPTY_STATE, applyEvent, loadState, saveState, type KeeperState } from "./state.js";
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {} };
+
+function makeFakeSleep(): { sleep: (ms: number) => Promise<void>; delays: number[] } {
+  const delays: number[] = [];
+  return {
+    delays,
+    sleep: async (ms: number) => {
+      delays.push(ms);
+    },
+  };
+}
 
 function mkCfg(over: { maxChargesPerTick?: number; dryRun?: boolean } = {}) {
   return {
@@ -314,5 +331,377 @@ describe("state.applyEvent", () => {
     applyEvent(s, e);
     applyEvent(s, e);
     assert.deepEqual(s.candidates, ["1"]);
+  });
+});
+
+describe("backoffDelayMs", () => {
+  it("grows exponentially and caps at maxDelayMs", () => {
+    assert.equal(backoffDelayMs(0, 100, 250), 100);
+    assert.equal(backoffDelayMs(1, 100, 250), 200);
+    assert.equal(backoffDelayMs(2, 100, 250), 250);
+    assert.equal(backoffDelayMs(3, 100, 250), 250);
+  });
+});
+
+describe("isTransientRpcError", () => {
+  it("classifies transient RPC, HTTP, JSON-RPC, and network errors as retryable", () => {
+    assert.equal(isTransientRpcError(new TransientRpcError("temporary")), true);
+    assert.equal(isTransientRpcError({ status: 408 }), true);
+    assert.equal(isTransientRpcError({ status: 429 }), true);
+    assert.equal(isTransientRpcError({ status: 502 }), true);
+    assert.equal(isTransientRpcError({ response: { status: 503 } }), true);
+    assert.equal(isTransientRpcError({ code: -32603, message: "Internal error" }), true);
+    assert.equal(isTransientRpcError({ code: -32000, message: "Server overloaded" }), true);
+    assert.equal(isTransientRpcError(Object.assign(new Error("reset"), { code: "ECONNRESET" })), true);
+    assert.equal(
+      isTransientRpcError(
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+        }),
+      ),
+      true,
+    );
+    assert.equal(isTransientRpcError(Object.assign(new Error("aborted"), { name: "AbortError" })), true);
+    assert.equal(isTransientRpcError(new Error("sendTransaction returned TRY_AGAIN_LATER")), true);
+  });
+
+  it("classifies permanent RPC, HTTP 4xx, simulation, and unknown errors as non-retryable", () => {
+    assert.equal(isTransientRpcError(new PermanentRpcError("simulation failed")), false);
+    assert.equal(isTransientRpcError({ status: 400 }), false);
+    assert.equal(isTransientRpcError({ status: 401 }), false);
+    assert.equal(isTransientRpcError({ status: 404 }), false);
+    assert.equal(isTransientRpcError({ response: { status: 422 } }), false);
+    assert.equal(isTransientRpcError({ code: -32602, message: "Invalid params" }), false);
+    assert.equal(isTransientRpcError(new Error("simulation of charge failed: Error(Contract, #8)")), false);
+    assert.equal(isTransientRpcError(new Error("transaction abc failed on-chain")), false);
+    assert.equal(isTransientRpcError(null), false);
+    assert.equal(isTransientRpcError(undefined), false);
+  });
+});
+
+describe("keeper RPC retry & backoff", () => {
+  it("retries transient RPC failures across event ingestion, isDue, and charge", async () => {
+    let latestAttempts = 0;
+    let eventsAttempts = 0;
+    let isDueAttempts = 0;
+    let chargeAttempts = 0;
+
+    const chain: KeeperChain = {
+      async latestLedger() {
+        latestAttempts++;
+        if (latestAttempts === 1) {
+          throw Object.assign(new Error("503 Service Unavailable"), { status: 503 });
+        }
+        return 100;
+      },
+      async getEvents() {
+        eventsAttempts++;
+        if (eventsAttempts === 1) {
+          throw Object.assign(new Error("socket reset"), { code: "ECONNRESET" });
+        }
+        return { events: [ev("a", 95, "subscribed", 1n, 1n)], latestLedger: 100 };
+      },
+      async isDue() {
+        isDueAttempts++;
+        if (isDueAttempts < 3) {
+          throw new TransientRpcError("RPC timeout");
+        }
+        return true;
+      },
+      async charge(subId) {
+        chargeAttempts++;
+        if (chargeAttempts === 1) {
+          throw { code: -32603, message: "Internal JSON-RPC error" };
+        }
+        if (chargeAttempts === 2) {
+          throw new TransientRpcError("sendTransaction for charge returned TRY_AGAIN_LATER");
+        }
+        return `tx-${subId}`;
+      },
+    };
+
+    const state: KeeperState = { ...EMPTY_STATE };
+    const { sleep, delays } = makeFakeSleep();
+
+    const result = await tick(
+      chain,
+      state,
+      {
+        maxChargesPerTick: 10,
+        dryRun: false,
+        rpcMaxAttempts: 4,
+        rpcRetryBaseDelayMs: 100,
+        rpcRetryMaxDelayMs: 1000,
+      },
+      silent,
+      { sleep },
+    );
+
+    assert.deepEqual(result, {
+      checked: 1,
+      due: 1,
+      charged: 1,
+      failed: 0,
+      events: 1,
+      cursor: 100,
+    });
+    assert.equal(latestAttempts, 2);
+    assert.equal(eventsAttempts, 2);
+    assert.equal(isDueAttempts, 3);
+    assert.equal(chargeAttempts, 3);
+    assert.deepEqual(delays, [100, 100, 100, 200, 100, 200]);
+  });
+
+  it("stops retrying at maxAttempts, caps backoff delay, and continues processing remaining subscriptions", async () => {
+    const attemptsBySub = new Map<string, { isDue: number; charge: number }>();
+    const bump = (id: string, field: "isDue" | "charge") => {
+      const entry = attemptsBySub.get(id) ?? { isDue: 0, charge: 0 };
+      entry[field]++;
+      attemptsBySub.set(id, entry);
+    };
+
+    const chain: KeeperChain = {
+      async latestLedger() {
+        return 100;
+      },
+      async getEvents() {
+        return { events: [], latestLedger: 100 };
+      },
+      async isDue(subId) {
+        const id = subId.toString();
+        bump(id, "isDue");
+        if (subId === 1n) {
+          throw new TransientRpcError("RPC timeout");
+        }
+        return true;
+      },
+      async charge(subId) {
+        const id = subId.toString();
+        bump(id, "charge");
+        if (subId === 2n) {
+          throw Object.assign(new Error("rate limited"), { status: 429 });
+        }
+        return `tx-${id}`;
+      },
+    };
+
+    const state: KeeperState = {
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2", "3"],
+    };
+    const { sleep, delays } = makeFakeSleep();
+
+    const result = await tick(
+      chain,
+      state,
+      {
+        maxChargesPerTick: 10,
+        dryRun: false,
+        rpcMaxAttempts: 5,
+        rpcRetryBaseDelayMs: 100,
+        rpcRetryMaxDelayMs: 250,
+      },
+      silent,
+      { sleep },
+    );
+
+    assert.deepEqual(result, {
+      checked: 3,
+      due: 2,
+      charged: 1,
+      failed: 2,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(attemptsBySub.get("1"), { isDue: 5, charge: 0 });
+    assert.deepEqual(attemptsBySub.get("2"), { isDue: 1, charge: 5 });
+    assert.deepEqual(attemptsBySub.get("3"), { isDue: 1, charge: 1 });
+    assert.deepEqual(delays, [
+      100, 200, 250, 250, // sub 1 isDue exhausted
+      100, 200, 250, 250, // sub 2 charge exhausted
+    ]);
+  });
+
+  it("throws when latestLedger exhausts transient retries", async () => {
+    let attempts = 0;
+    const chain: KeeperChain = {
+      async latestLedger() {
+        attempts++;
+        throw Object.assign(new Error("gateway timeout"), { status: 504 });
+      },
+      async getEvents() {
+        throw new Error("should not be called");
+      },
+      async isDue() {
+        throw new Error("should not be called");
+      },
+      async charge() {
+        throw new Error("should not be called");
+      },
+    };
+
+    const state: KeeperState = { ...EMPTY_STATE };
+    const { sleep, delays } = makeFakeSleep();
+
+    await assert.rejects(
+      () =>
+        tick(
+          chain,
+          state,
+          {
+            maxChargesPerTick: 10,
+            dryRun: false,
+            rpcMaxAttempts: 3,
+            rpcRetryBaseDelayMs: 50,
+            rpcRetryMaxDelayMs: 500,
+          },
+          silent,
+          { sleep },
+        ),
+      /gateway timeout/,
+    );
+
+    assert.equal(attempts, 3);
+    assert.deepEqual(delays, [50, 100]);
+  });
+
+  it("does not retry permanent errors on isDue or charge and continues the pass", async () => {
+    const attemptsBySub = new Map<string, { isDue: number; charge: number }>();
+    const bump = (id: string, field: "isDue" | "charge") => {
+      const entry = attemptsBySub.get(id) ?? { isDue: 0, charge: 0 };
+      entry[field]++;
+      attemptsBySub.set(id, entry);
+    };
+
+    const chain: KeeperChain = {
+      async latestLedger() {
+        return 100;
+      },
+      async getEvents() {
+        return { events: [], latestLedger: 100 };
+      },
+      async isDue(subId) {
+        const id = subId.toString();
+        bump(id, "isDue");
+        if (subId === 1n) {
+          throw new PermanentRpcError("simulation of is_due failed: Error(Contract, #5)");
+        }
+        return true;
+      },
+      async charge(subId) {
+        const id = subId.toString();
+        bump(id, "charge");
+        if (subId === 2n) {
+          throw new PermanentRpcError("simulation of charge failed: Error(Contract, #8)");
+        }
+        return `tx-${id}`;
+      },
+    };
+
+    const state: KeeperState = {
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2", "3"],
+    };
+    const { sleep, delays } = makeFakeSleep();
+
+    const result = await tick(
+      chain,
+      state,
+      {
+        maxChargesPerTick: 10,
+        dryRun: false,
+        rpcMaxAttempts: 4,
+        rpcRetryBaseDelayMs: 100,
+        rpcRetryMaxDelayMs: 1000,
+      },
+      silent,
+      { sleep },
+    );
+
+    assert.deepEqual(result, {
+      checked: 3,
+      due: 2,
+      charged: 1,
+      failed: 2,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(attemptsBySub.get("1"), { isDue: 1, charge: 0 });
+    assert.deepEqual(attemptsBySub.get("2"), { isDue: 1, charge: 1 });
+    assert.deepEqual(attemptsBySub.get("3"), { isDue: 1, charge: 1 });
+    assert.deepEqual(delays, []);
+  });
+
+  it("does not retry permanent errors on getEvents", async () => {
+    let attempts = 0;
+    const chain: KeeperChain = {
+      async latestLedger() {
+        return 100;
+      },
+      async getEvents() {
+        attempts++;
+        throw { code: -32602, message: "Invalid params" };
+      },
+      async isDue() {
+        return false;
+      },
+      async charge() {
+        return "unused";
+      },
+    };
+
+    const state: KeeperState = { cursor: 90, lastEventId: null, candidates: [] };
+    const { sleep, delays } = makeFakeSleep();
+
+    await assert.rejects(
+      () =>
+        tick(
+          chain,
+          state,
+          {
+            maxChargesPerTick: 10,
+            dryRun: false,
+            rpcMaxAttempts: 4,
+            rpcRetryBaseDelayMs: 100,
+            rpcRetryMaxDelayMs: 1000,
+          },
+          silent,
+          { sleep },
+        ),
+      (err: unknown) => (err as { code?: number }).code === -32602,
+    );
+
+    assert.equal(attempts, 1);
+    assert.deepEqual(delays, []);
+  });
+
+  it("retries transient errors during reconcile", async () => {
+    let attempts = 0;
+    const chain = Object.assign(new FakeChain(), {
+      async subscriptionCount() {
+        attempts++;
+        if (attempts === 1) {
+          throw new TransientRpcError("temporary error");
+        }
+        return 2n;
+      },
+    });
+    const state: KeeperState = { ...EMPTY_STATE };
+    const { sleep, delays } = makeFakeSleep();
+
+    const recovered = await reconcile(
+      chain,
+      state,
+      silent,
+      { rpcMaxAttempts: 3, rpcRetryBaseDelayMs: 100, rpcRetryMaxDelayMs: 500 },
+      { sleep },
+    );
+
+    assert.equal(recovered, 2);
+    assert.deepEqual(state.candidates, ["1", "2"]);
+    assert.equal(attempts, 2);
+    assert.deepEqual(delays, [100]);
   });
 });

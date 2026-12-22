@@ -116,18 +116,31 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `NETWORK_PASSPHRASE`    | -       | Network passphrase                                  |
 | `CONTRACT_ID`           | -       | Deployed `subscription-manager` contract id (C... address) |
 | `KEEPER_SECRET`         | -       | Secret key of the fee-paying keeper account (S... seed) |
-| `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
-| `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
-| `SHUTDOWN_GRACE_SECONDS`| 30      | Maximum graceful shutdown wait before forced exit   |
-| `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
+| `POLL_INTERVAL_SECONDS`   | 60      | Seconds between passes                                                                    |
+| `MAX_CHARGES_PER_TICK`    | 25      | Upper bound of charge transactions per pass                                               |
+| `DRY_RUN`                 | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
+| `RPC_MAX_ATTEMPTS`        | 4       | Maximum attempts per RPC call (1 initial attempt plus up to 3 retries)                    |
+| `RPC_RETRY_BASE_DELAY_MS` | 500     | Initial backoff delay in milliseconds before the first retry                              |
+| `RPC_RETRY_MAX_DELAY_MS`  | 5000    | Upper bound in milliseconds on the delay between retry attempts                           |
+| `SHUTDOWN_GRACE_SECONDS`  | 30      | Maximum graceful shutdown wait before forced exit                                         |
 
 ## How it works
 
-1. `subscription_count` gives the highest subscription id.
-2. For each id, `is_due` is simulated (read-only).
+1. `latestLedger` and `getEvents` update the active candidate set from contract events (`reconcile` falls back to `subscription_count` when needed).
+2. For each candidate id, `is_due` is simulated (read-only).
 3. Due subscriptions get a `charge` transaction. A failure, for example `PaymentFailed` when an allowance ran out, is logged and the pass continues.
 
-Known limits (good contributor issues): full scan every pass, no retry/backoff, no metrics, no unit tests yet.
+### Retry and backoff
+
+Each RPC call (`latestLedger`, `getEvents`, `isDue`, `charge`, and `subscriptionCount` during `--reconcile`) is wrapped in bounded exponential backoff:
+
+- **Attempt limit and delay bound**: A call runs at most `RPC_MAX_ATTEMPTS` times (default `4`). Before retry `n` (`1`-indexed), the keeper waits `min(RPC_RETRY_MAX_DELAY_MS, RPC_RETRY_BASE_DELAY_MS * 2^(n - 1))` ms (with defaults: `500ms`, `1000ms`, `2000ms`, capped at `5000ms`). `RPC_RETRY_MAX_DELAY_MS` must be `>= RPC_RETRY_BASE_DELAY_MS`.
+- **Transient vs. permanent errors**:
+  - **Retried (transient)**: Network/socket errors (`ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`, `ENOTFOUND`, `EAI_AGAIN`, fetch/abort timeouts), HTTP `408`/`425`/`429`/`5xx`, JSON-RPC internal/server errors (`-32603`, `-32000..-32099`), `sendTransaction` returning `TRY_AGAIN_LATER`, and transaction confirmation timeouts.
+  - **Not retried (permanent)**: Simulation/contract failures (e.g., `PaymentFailed`, `NotDue`, `PlanInactive`), `sendTransaction` returning `ERROR`, on-chain `FAILED` transactions, HTTP `4xx` errors other than `408`/`425`/`429`, JSON-RPC invalid request/params (`-32600`, `-32601`, `-32602`, `-32700`), and unrecognized errors.
+- **Per-subscription isolation**: If `isDue` or `charge` encounters a permanent error or exhausts `RPC_MAX_ATTEMPTS`, the failure is logged and counted, and the keeper continues processing the remaining subscriptions.
+
+Known limits (good contributor issues): no metrics yet.
 
 ## Security
 
@@ -196,11 +209,12 @@ npm run dev -w apps/keeper -- --force-backfill  # re-run bootstrap scan
 
 ### Tests
 
-Run the keeper tests and type check from the repository root:
+Run the keeper tests, type check, and build from the repository root:
 
 ```bash
 npm test -w apps/keeper
 npm run typecheck -w apps/keeper
+npm run build -w apps/keeper
 ```
 
-`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
+`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, transient RPC retries with bounded exponential backoff, retry exhaustion, non-retryable permanent errors, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
