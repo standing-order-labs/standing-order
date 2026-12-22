@@ -34,6 +34,8 @@ Dates are intentionally omitted; milestones are ordered by priority. Each item m
 
 ## v1.0 - Production
 
+The gate for this milestone is [MAINNET_READINESS.md](MAINNET_READINESS.md): every item there must be closed or explicitly accepted.
+
 - [ ] External security audit and published report
 - [ ] Mainnet deployment and verified WASM hashes
 - [ ] Stable ABI and semantic-versioning guarantees

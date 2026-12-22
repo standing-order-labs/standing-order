@@ -1,5 +1,5 @@
+*.tgz
 dist/
 docs/api/
-release-artifacts/
-*.tgz
 node_modules/
+release-artifacts/

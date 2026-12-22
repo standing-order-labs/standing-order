@@ -3,6 +3,7 @@
   "entryPoints": ["src/index.ts"],
   "out": "docs/api",
   "name": "Standing Order SDK",
+  "excludeExternals": true,
   "excludePrivate": true,
   "excludeInternal": true,
   "readme": "README.md",

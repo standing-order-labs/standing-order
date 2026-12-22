@@ -1,31 +1,40 @@
 #!/usr/bin/env node
-// CI check: fails if src/generated/bindings.ts is out of date relative to
-// the contract sources it was generated from. Run as part of CI on any PR
-// touching contracts/** or packages/sdk/src/generated/**.
+// Reports drift between the contract's public functions and the generated
+// client in src/generated/index.ts.
+//
+// The bindings are generated from the contract deployed on testnet (see
+// scripts/generate-bindings.sh), so drift is expected between a contract change
+// and the next deployment. It is a warning by default; pass --strict to fail.
 
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const bindingsPath = join(pkgRoot, "src", "generated", "bindings.ts");
+const contract = readFileSync(
+  join(pkgRoot, "..", "..", "contracts", "subscription-manager", "src", "lib.rs"),
+  "utf8",
+);
+const bindings = readFileSync(join(pkgRoot, "src", "generated", "index.ts"), "utf8");
 
-const before = readFileSync(bindingsPath, "utf8");
-execFileSync("node", [join(pkgRoot, "scripts", "generate-bindings.mjs")], {
-  stdio: "inherit",
-});
-const after = readFileSync(bindingsPath, "utf8");
+const names = (text, pattern) => new Set([...text.matchAll(pattern)].map((m) => m[1]));
+const inContract = names(contract, /^\s*pub fn (\w+)\(\s*_?env: Env/gm);
+inContract.delete("__constructor"); // runs at deployment; not a client method
+const inBindings = names(bindings, /^\s*(\w+): this\.txFromJSON</gm);
+if (inContract.size === 0 || inBindings.size === 0) {
+  throw new Error("could not parse the contract or the generated bindings");
+}
 
-if (before !== after) {
-  // Restore the working tree so this check is non-destructive locally;
-  // CI will still see the diff via the failing exit code / git status.
-  console.error(
-    "\nsrc/generated/bindings.ts is stale relative to the contract sources.\n" +
-      "Run `npm run check:bindings` to find this locally, or " +
-      "`node scripts/generate-bindings.mjs` and commit the result.\n",
-  );
-  process.exitCode = 1;
+const missing = [...inContract].filter((n) => !inBindings.has(n)).sort();
+const removed = [...inBindings].filter((n) => !inContract.has(n)).sort();
+
+if (missing.length === 0 && removed.length === 0) {
+  console.log(`Bindings cover all ${inContract.size} contract functions.`);
 } else {
-  console.log("src/generated/bindings.ts is up to date.");
+  const parts = [];
+  if (missing.length > 0) parts.push(`missing from the bindings: ${missing.join(", ")}`);
+  if (removed.length > 0) parts.push(`no longer in the contract: ${removed.join(", ")}`);
+  const message = `SDK bindings are stale (${parts.join("; ")}). Redeploy, then run scripts/generate-bindings.sh.`;
+  console.log(process.env.GITHUB_ACTIONS ? `::warning file=packages/sdk/src/generated/index.ts::${message}` : message);
+  if (process.argv.includes("--strict")) process.exitCode = 1;
 }

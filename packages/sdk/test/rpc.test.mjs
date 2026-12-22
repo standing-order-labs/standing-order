@@ -11,9 +11,9 @@ function startFakeRpcServer(handlers) {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       const body = JSON.parse(raw);
-      const handler = handlers[body.method];
+      const handler = new Map(Object.entries(handlers)).get(body.method);
       res.setHeader("content-type", "application/json");
-      if (!handler) {
+      if (typeof handler !== "function") {
         res.end(
           JSON.stringify({
             jsonrpc: "2.0",

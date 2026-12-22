@@ -5,7 +5,7 @@ on:
     paths:
       - "contracts/**"
       - "packages/sdk/src/generated/**"
-      - "packages/sdk/scripts/generate-bindings.mjs"
+      - "packages/sdk/scripts/check-bindings-freshness.mjs"
   push:
     branches: [main]
     paths:
@@ -19,12 +19,12 @@ jobs:
   check-bindings:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
-      - name: Verify generated bindings are up to date
+      - name: Report drift between the contract and the bindings
         working-directory: packages/sdk
         run: node scripts/check-bindings-freshness.mjs
