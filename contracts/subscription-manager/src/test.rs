@@ -126,9 +126,7 @@ fn exhausted_plan_id_counter_returns_typed_error() {
     let c = setup(&env);
     allow_test_token(&c);
     env.as_contract(&c.contract_id, || {
-        env.storage()
-            .instance()
-            .set(&DataKey::PlanCount, &u64::MAX);
+        env.storage().instance().set(&DataKey::PlanCount, &u64::MAX);
     });
 
     assert_eq!(
@@ -147,9 +145,7 @@ fn exhausted_subscription_id_counter_returns_typed_error_without_payment() {
     let c = setup(&env);
     let plan_id = new_plan(&c);
     env.as_contract(&c.contract_id, || {
-        env.storage()
-            .instance()
-            .set(&DataKey::SubCount, &u64::MAX);
+        env.storage().instance().set(&DataKey::SubCount, &u64::MAX);
     });
     let subscriber_balance = c.token.balance(&c.subscriber);
 
