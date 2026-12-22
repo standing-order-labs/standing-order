@@ -32,6 +32,25 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - `create_plan` rejects periods longer than `MAX_PERIOD_SECS` (ten 365-day years, 315,360,000 seconds) with `InvalidPeriod`. Existing plans are not affected (`#149`).
 - A corrupt keeper state file now fails with an error that names the file and suggests deleting it, instead of a bare JSON parse error (`#70`).
 
+### Documentation and maintenance
+
+- Added the localized web error and custom 404 pages, the RPC/network configuration
+  notes, and the current SDK and keeper integration guidance ([#198](https://github.com/standing-order-labs/standing-order/pull/198),
+  [#197](https://github.com/standing-order-labs/standing-order/pull/197),
+  [#271](https://github.com/standing-order-labs/standing-order/pull/271),
+  [#275](https://github.com/standing-order-labs/standing-order/pull/275),
+  [#278](https://github.com/standing-order-labs/standing-order/pull/278),
+  [#279](https://github.com/standing-order-labs/standing-order/pull/279)).
+- Added keeper operational improvements: retries, network checks, health and
+  metrics endpoints, dry-run simulation, state versioning and atomic writes,
+  graceful shutdown, failure webhooks and startup summaries (`#154`–`#181`,
+  grouped by feature; dependency-only updates are intentionally grouped).
+- Added contract/API regression coverage for error variants, pagination,
+  counters, paused reads, token behavior, schedule invariants and resource
+  measurements (`#127`–`#138`, `#142`–`#151`, grouped by theme).
+- CI and dependency maintenance pull requests are grouped here rather than
+  repeated as individual entries; behavior-changing work is listed above.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
@@ -54,3 +73,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - `subscription-manager` contract: plans, subscriptions, permissionless `charge`, cancellation.
 - Unit tests, CI, build/deploy scripts.
 - Architecture and roadmap documentation.
+
+[Unreleased]: https://github.com/standing-order-labs/standing-order/compare/v0.2.0...main
+[0.2.0]: https://github.com/standing-order-labs/standing-order/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/standing-order-labs/standing-order/releases/tag/v0.1.0
