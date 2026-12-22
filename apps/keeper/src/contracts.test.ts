@@ -9,6 +9,7 @@ import type { KeeperChain } from "./chain.js";
 import { loadConfig } from "./config.js";
 import { contractIdsFromEnv, openContracts, reconcileAll, runPass, statePathFor } from "./contracts.js";
 import type { Logger } from "./logger.js";
+import { emptyState } from "./state.js";
 
 const A = "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW";
 const B = "CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4";
@@ -28,7 +29,7 @@ type Line = { level: string; msg: string; fields: Record<string, unknown> };
 function recorder(): Logger & { lines: Line[] } {
   const lines: Line[] = [];
   const at = (level: string) => (msg: string, fields: Record<string, unknown> = {}) => void lines.push({ level, msg, fields });
-  return { lines, info: at("info"), warn: at("warn"), error: at("error") };
+  return { lines, debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
 }
 
 /** Chain that serves one due subscription, or fails every call. */
@@ -116,7 +117,7 @@ describe("one keeper process, several contracts", () => {
     const chains: Record<string, ReturnType<typeof fakeChain>> = { [A]: fakeChain(), [B]: fakeChain({ fail: true }), [C]: fakeChain() };
     const log = recorder();
     const runners = await openContracts([A, B, C], "unused.json", true, (id) => chains[id]!, log, {
-      load: async () => ({ cursor: 1, lastEventId: null, candidates: ["9"] }),
+      load: async () => ({ ...emptyState(), cursor: 1, lastEventId: null, candidates: ["9"] }),
     });
     const saved: string[] = [];
 
@@ -138,7 +139,7 @@ describe("one keeper process, several contracts", () => {
     const runners = await openContracts([A, B], "s.json", true, () => fakeChain(), log, {
       load: async (path) => {
         if (path.includes(A)) throw new Error("Invalid keeper state file");
-        return { cursor: -1, lastEventId: null, candidates: [] };
+        return { ...emptyState(), cursor: -1, lastEventId: null, candidates: [] };
       },
     });
     assert.deepEqual(runners.map((r) => r.contractId), [B]);
@@ -168,7 +169,7 @@ describe("one keeper process, several contracts", () => {
     const chains: Record<string, ReturnType<typeof withCount>> = { [A]: withCount(null), [B]: withCount(2n) };
     const log = recorder();
     const runners = await openContracts([A, B], "s.json", true, (id) => chains[id]!, log, {
-      load: async () => ({ cursor: 1, lastEventId: null, candidates: [] }),
+      load: async () => ({ ...emptyState(), cursor: 1, lastEventId: null, candidates: [] }),
     });
     await reconcileAll(runners, { save: async () => undefined });
     assert.deepEqual(runners.map((r) => r.state.candidates), [[], ["1", "2"]]);

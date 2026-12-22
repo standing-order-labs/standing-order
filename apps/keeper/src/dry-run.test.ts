@@ -14,7 +14,7 @@ type Line = { level: string; msg: string; fields: Record<string, unknown> };
 function recorder(): Logger & { lines: Line[] } {
   const lines: Line[] = [];
   const at = (level: string) => (msg: string, fields: Record<string, unknown> = {}) => void lines.push({ level, msg, fields });
-  return { lines, info: at("info"), warn: at("warn"), error: at("error") };
+  return { lines, debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
 }
 
 function chainWith(simulate?: (subId: bigint) => Promise<ChargeSimulation>): KeeperChain {

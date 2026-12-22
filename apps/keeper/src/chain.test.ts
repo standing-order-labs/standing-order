@@ -110,7 +110,7 @@ describe("StellarChain.isDue", () => {
   it("simulation error: throws with the first line and the contract error name", async () => {
     const { fake, chain } = setup();
     fake.simulateResponses.push(simError("HostError: Error(Contract, #5)\n\nEvent log (newest first): ..."));
-    await assert.rejects(chain.isDue(99n), /^Error: simulation of is_due failed: HostError: Error\(Contract, #5\) \(SubscriptionNotFound\)$/);
+    await assert.rejects(chain.isDue(99n), /^PermanentRpcError: simulation of is_due failed: HostError: Error\(Contract, #5\) \(SubscriptionNotFound\)$/);
   });
 
   it("simulation error without a contract code: keeps the message", async () => {

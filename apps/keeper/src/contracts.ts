@@ -10,8 +10,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { basename, dirname, extname, join } from "node:path";
 
 import type { KeeperChain } from "./chain.js";
-import type { Config } from "./config.js";
-import { reconcile, tick, type TickOptions, type TickResult } from "./keeper.js";
+import { reconcile, tick, type TickConfig, type TickOptions, type TickResult } from "./keeper.js";
 import type { Logger } from "./logger.js";
 import { loadState, saveState, type KeeperState } from "./state.js";
 import { errorMessage } from "./util.js";
@@ -75,9 +74,11 @@ export function statePathFor(baseStatePath: string, contractId: string, perContr
 /** Adds `fields` (e.g. the contract id) to every line a logger writes. */
 export function withFields(log: Logger, fields: Record<string, unknown>): Logger {
   return {
+    debug: (msg, extra) => log.debug(msg, { ...fields, ...extra }),
     info: (msg, extra) => log.info(msg, { ...fields, ...extra }),
     warn: (msg, extra) => log.warn(msg, { ...fields, ...extra }),
     error: (msg, extra) => log.error(msg, { ...fields, ...extra }),
+    ...(log.metric ? { metric: (name: string, extra?: Record<string, unknown>) => log.metric!(name, { ...fields, ...extra }) } : {}),
   };
 }
 
@@ -145,7 +146,7 @@ export type ContractPassResult =
  */
 export async function runPass(
   runners: ContractRunner[],
-  cfg: Pick<Config, "maxChargesPerTick" | "dryRun">,
+  cfg: TickConfig,
   opts: TickOptions,
   deps: PassDeps = {},
 ): Promise<ContractPassResult[]> {
@@ -165,6 +166,34 @@ export async function runPass(
     }
   }
   return results;
+}
+
+/**
+ * One result for the whole pass: counters are summed over the contracts that
+ * ran and `cursor` is the furthest-behind one. `error` is set when any
+ * contract failed; `result` is null when all of them did.
+ */
+export function summarizePass(results: ContractPassResult[]): { result: TickResult | null; error?: string } {
+  let result: TickResult | null = null;
+  const errors: string[] = [];
+  for (const r of results) {
+    if (!r.ok) {
+      errors.push(results.length === 1 ? r.error : `${r.contractId}: ${r.error}`);
+    } else if (result === null) {
+      result = { ...r.result };
+    } else {
+      result = {
+        checked: result.checked + r.result.checked,
+        due: result.due + r.result.due,
+        charged: result.charged + r.result.charged,
+        failed: result.failed + r.result.failed,
+        skipped: result.skipped + r.result.skipped,
+        events: result.events + r.result.events,
+        cursor: Math.min(result.cursor, r.result.cursor),
+      };
+    }
+  }
+  return errors.length > 0 ? { result, error: errors.join("; ") } : { result };
 }
 
 /** `--reconcile` for every contract; a failure in one is logged and skipped. */

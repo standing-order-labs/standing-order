@@ -17,7 +17,17 @@ export function chainConfig(keeper: Keypair = Keypair.random()): Config {
     keeperSecret: keeper.secret(),
     pollIntervalMs: 60_000,
     maxChargesPerTick: 25,
+    shutdownGraceSeconds: 30,
     dryRun: false,
+    healthHost: "127.0.0.1",
+    healthPort: 0,
+    rpcMaxAttempts: 1,
+    rpcRetryBaseDelayMs: 1,
+    rpcRetryMaxDelayMs: 1,
+    minBalanceXlm: 5,
+    logLevel: "info",
+    pollJitterPercent: 0,
+    failureThreshold: 3,
   };
 }
 
