@@ -1,0 +1,36 @@
+{
+  "name": "@standing-order/sdk",
+  "version": "0.1.0",
+  "description": "Typed TypeScript client for the Standing Order subscription-manager contract",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist",
+    "generate": "../../scripts/generate-bindings.sh",
+    "example:testnet": "node examples/testnet-quickstart.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0",
+    "buffer": "6.0.3"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
