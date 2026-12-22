@@ -21,7 +21,9 @@ async function main(): Promise<void> {
   }
 
   const state = await loadState(flags.statePath);
-  logger.info("keeper configuration", createStartupSummary({ ...cfg, dryRun: effectiveDryRun }, flags.statePath));
+  logger.info("keeper configuration", {
+    ...createStartupSummary({ ...cfg, dryRun: effectiveDryRun }, flags.statePath),
+  });
   logger.info("keeper started", {
     contract: cfg.contractId,
     keeper: chain.publicKey,
