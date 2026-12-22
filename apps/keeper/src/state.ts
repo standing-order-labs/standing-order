@@ -19,6 +19,24 @@ export interface KeeperState {
   lastEventId: string | null;
   /** Active subscription ids, as decimal strings (JSON-safe). */
   candidates: string[];
+  /**
+   * Plan of each candidate, from its `subscribed` event (#164), so a
+   * `plan_deactivated` event can prune that plan's subscriptions. Ids
+   * subscribed before this field existed have no entry and are left to
+   * `is_due`, as before.
+   */
+  plans: Record<string, string>;
+  /** Consecutive failed charges per subscription id (#163). Absent means none. */
+  failures: Record<string, FailureRecord>;
+  /** Ticks run so far; backoff is measured in ticks (#163). */
+  tick: number;
+}
+
+export interface FailureRecord {
+  /** Consecutive failed charges. */
+  count: number;
+  /** Skip this id until `state.tick` reaches this value. */
+  retryAtTick: number;
 }
 
 /**
@@ -42,7 +60,17 @@ export const EMPTY_STATE: KeeperState = {
   cursor: -1,
   lastEventId: null,
   candidates: [],
+  plans: {},
+  failures: {},
+  tick: 0,
 };
+
+/** A fresh empty state (the constant's maps must not be shared). */
+export function emptyState(): KeeperState {
+  return { ...EMPTY_STATE, candidates: [], plans: {}, failures: {} };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 function invalidState(path: string, err: unknown): Error {
   const reason = err instanceof Error ? err.message : String(err);
@@ -58,7 +86,7 @@ export async function loadState(path: string): Promise<KeeperState> {
     raw = await fs.readFile(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      return { ...EMPTY_STATE, candidates: [] };
+      return emptyState();
     }
     throw err;
   }
@@ -78,7 +106,26 @@ export async function loadState(path: string): Promise<KeeperState> {
     candidates: Array.isArray(state.candidates)
       ? state.candidates.filter((c): c is string => typeof c === "string")
       : [],
+    // Files written before #163/#164 have none of these: start them empty.
+    plans: isRecord(state.plans)
+      ? Object.fromEntries(Object.entries(state.plans).filter(([, v]) => typeof v === "string")) as Record<string, string>
+      : {},
+    failures: isRecord(state.failures)
+      ? (Object.fromEntries(
+          Object.entries(state.failures).filter(
+            ([, v]) => isRecord(v) && typeof v["count"] === "number" && typeof v["retryAtTick"] === "number",
+          ),
+        ) as Record<string, FailureRecord>)
+      : {},
+    tick: typeof state.tick === "number" && state.tick >= 0 ? state.tick : 0,
   };
+}
+
+/** Remove everything the state holds about a subscription id (#164). */
+export function forget(state: KeeperState, subId: string): void {
+  state.candidates = state.candidates.filter((c) => c !== subId);
+  delete state.plans[subId];
+  delete state.failures[subId];
 }
 
 /** The version a parsed state file declares; files without the field are version 0. */
@@ -186,29 +233,39 @@ export async function saveState(path: string, state: KeeperState, ops: StateFs =
   }
 }
 
-/** Apply one event to the in-memory candidate set. Idempotent by design. */
+/**
+ * Apply one event to the state. Idempotent by design.
+ *
+ * Finished subscriptions are pruned as soon as they are observed (#164): a
+ * cancel removes its id, and a plan deactivation removes every subscription
+ * recorded under that plan, along with their failure counters. Nothing is
+ * kept as a tombstone, so the file stays bounded by the number of live
+ * subscriptions. A resubscribe gets a new id and is added like any other.
+ */
 export function applyEvent(state: KeeperState, ev: { name: string; subId?: bigint; planId?: bigint }): void {
-  const set = new Set(state.candidates);
   switch (ev.name) {
-    case "subscribed":
-      if (ev.subId !== undefined) set.add(ev.subId.toString());
+    case "subscribed": {
+      if (ev.subId === undefined) break;
+      const id = ev.subId.toString();
+      if (!state.candidates.includes(id)) state.candidates.push(id);
+      if (ev.planId !== undefined) state.plans[id] = ev.planId.toString();
       break;
+    }
     case "cancelled":
-      if (ev.subId !== undefined) set.delete(ev.subId.toString());
+      if (ev.subId !== undefined) forget(state, ev.subId.toString());
       break;
-    case "plan_deactivated":
-      // A deactivated plan blocks charges; drop its subscriptions from the
-      // candidate set. We don't have per-plan sub lists here, so rely on
-      // `isDue` returning false on the next tick — but also prune entries
-      // whose plan we can't match. Simplest correct behaviour: leave them
-      // in place; `isDue` short-circuits for inactive plans. Documented in
-      // README.
+    case "plan_deactivated": {
+      if (ev.planId === undefined) break;
+      const plan = ev.planId.toString();
+      for (const [id, p] of Object.entries(state.plans)) {
+        if (p === plan) forget(state, id);
+      }
       break;
+    }
     case "charged":
       // Still active; nothing to change.
       break;
     default:
       break;
   }
-  state.candidates = [...set];
 }

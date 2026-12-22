@@ -8,6 +8,7 @@ import {
 import type { Logger } from "./logger.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
+import { backoffTicks } from "./policy.js";
 import { errorMessage, sleep } from "./util.js";
 
 export interface TickResult {
@@ -15,6 +16,8 @@ export interface TickResult {
   due: number;
   charged: number;
   failed: number;
+  /** Candidates not checked this pass because they are backing off after repeated failures (#163). */
+  skipped: number;
   /** Number of new events ingested this pass. */
   events: number;
   /** Cursor (last processed ledger) after this pass. */
@@ -67,6 +70,10 @@ export interface TickOptions {
   backfillWindow?: number;
   /** Override the gap window (for tests). */
   gapWindow?: number;
+  /** Consecutive failed charges before backoff starts (#163). Default 3. */
+  failureThreshold?: number;
+  /** Longest backoff, in ticks (#163). Default: 24 hours at a 60 s poll, 1440. */
+  backoffCapTicks?: number;
   /** Override sleep implementation for backoff delays (for tests). */
   sleep?: (ms: number) => Promise<void>;
   /** Stop before starting any further candidate checks or charges. */
@@ -147,9 +154,13 @@ export async function tick(
     due: 0,
     charged: 0,
     failed: 0,
+    skipped: 0,
     events: 0,
     cursor: state.cursor,
   };
+  const threshold = opts.failureThreshold ?? 3;
+  const capTicks = opts.backoffCapTicks ?? 1440;
+  state.tick++;
 
   await ingestEvents(chain, state, log, opts, policy, sleepFn, result);
 
@@ -163,6 +174,16 @@ export async function tick(
       break;
     }
     const subId = BigInt(idStr);
+    const failure = state.failures[idStr];
+    if (failure && state.tick < failure.retryAtTick) {
+      result.skipped++;
+      log.debug("skipping subscription after repeated failures", {
+        subId,
+        failures: failure.count,
+        retryInTicks: failure.retryAtTick - state.tick,
+      });
+      continue;
+    }
     result.checked++;
 
     let due: boolean;
@@ -198,10 +219,20 @@ export async function tick(
         { subId },
       );
       result.charged++;
+      // A success resets the backoff (#163).
+      delete state.failures[idStr];
       log.info("charged subscription", { subId, hash });
     } catch (err) {
       result.failed++;
-      log.warn("charge failed", { subId, error: errorMessage(err) });
+      const count = (state.failures[idStr]?.count ?? 0) + 1;
+      const skip = backoffTicks(count, threshold, capTicks);
+      state.failures[idStr] = { count, retryAtTick: state.tick + 1 + skip };
+      log.warn("charge failed", {
+        subId,
+        error: errorMessage(err),
+        consecutiveFailures: count,
+        ...(skip > 0 ? { skipTicks: skip } : {}),
+      });
     }
   }
 

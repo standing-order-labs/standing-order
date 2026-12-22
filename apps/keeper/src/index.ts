@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 import { StellarChain, type KeeperChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
 import { BALANCE_CHECK_INTERVAL_MS, checkBalance } from "./balance.js";
-import { createStartupSummary, loadConfig } from "./config.js";
+import { ConfigError, createStartupSummary, loadConfig } from "./config.js";
 import { heartbeatPath, touchHeartbeat } from "./heartbeat.js";
 import { reconcile, tick, type TickResult } from "./keeper.js";
 import { logger, type Logger } from "./logger.js";
 import { NetworkMismatchError, assertSameNetwork } from "./network.js";
+import { EXIT_CONFIG_ERROR, backoffCapTicks, exitCodeFor, jitteredDelay } from "./policy.js";
 import { loadState, saveState } from "./state.js";
 import { formatSummary } from "./summary.js";
 import { errorMessage, sleep } from "./util.js";
@@ -162,7 +163,7 @@ export async function startHealthServer(
   };
 }
 
-async function main(): Promise<void> {
+async function main(): Promise<number> {
   const cfg = loadConfig();
   logger.level = cfg.logLevel;
   const flags = parseFlags(process.argv.slice(2));
@@ -238,6 +239,8 @@ async function main(): Promise<void> {
         const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
           forceBackfill: flags.forceBackfill,
           shouldStop: () => stopping,
+          failureThreshold: cfg.failureThreshold,
+          backoffCapTicks: backoffCapTicks(cfg.pollIntervalMs),
         });
         await saveState(flags.statePath, state);
         health.recordTickSuccess(result);
@@ -246,6 +249,7 @@ async function main(): Promise<void> {
         logger.info("tick complete", { ...result });
       } catch (err) {
         health.recordTickFailure(err);
+        lastResult = null;
         lastError = errorMessage(err);
         logger.error("tick failed", { error: lastError });
       }
@@ -254,7 +258,8 @@ async function main(): Promise<void> {
       if (flags.once || stopping) {
         break;
       }
-      await sleep(cfg.pollIntervalMs);
+      // Jittered so keepers started together drift apart (#162).
+      await sleep(jitteredDelay(cfg.pollIntervalMs, cfg.pollJitterPercent));
     }
 
     if (shutdownTimer !== undefined) {
@@ -270,6 +275,9 @@ async function main(): Promise<void> {
   if (flags.once && flags.jsonSummary) {
     process.stdout.write(`${formatSummary(lastResult, lastError)}\n`);
   }
+  // Only --once reports the pass's outcome (#159); a long-running keeper that
+  // was asked to stop has done what it should.
+  return flags.once ? exitCodeFor(lastResult) : 0;
 }
 
 function isMainModule(): boolean {
@@ -282,8 +290,12 @@ function isMainModule(): boolean {
 }
 
 if (isMainModule()) {
-  main().catch((err) => {
-    logger.error("fatal", { error: errorMessage(err) });
-    process.exit(err instanceof NetworkMismatchError ? err.exitCode : 1);
-  });
+  main().then(
+    (code) => process.exit(code),
+    (err) => {
+      logger.error("fatal", { error: errorMessage(err) });
+      if (err instanceof NetworkMismatchError) process.exit(err.exitCode);
+      process.exit(err instanceof ConfigError ? EXIT_CONFIG_ERROR : 1);
+    },
+  );
 }

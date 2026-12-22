@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 
 import { HealthTracker, startHealthServer } from "./index.js";
 import {
@@ -15,7 +15,7 @@ import {
 } from "./chain.js";
 import type { Logger } from "./logger.js";
 import { backoffDelayMs, reconcile, tick, type TickResult } from "./keeper.js";
-import { EMPTY_STATE, applyEvent, loadState, saveState, type KeeperState } from "./state.js";
+import { applyEvent, emptyState, loadState, saveState, type KeeperState } from "./state.js";
 
 const silent: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
@@ -97,7 +97,7 @@ describe("keeper event ingestion", () => {
     chain.events = [ev("a", 90, "subscribed", 1n, 1n), ev("b", 95, "subscribed", 2n, 1n)];
     chain.due.add("1");
     chain.due.add("2");
-    const state: KeeperState = { ...EMPTY_STATE };
+    const state: KeeperState = emptyState();
 
     const res = await tick(chain, state, mkCfg(), silent);
     assert.equal(res.events, 2);
@@ -110,7 +110,7 @@ describe("keeper event ingestion", () => {
     const chain = new FakeChain();
     chain.latest = 100;
     chain.events = [ev("a", 90, "subscribed", 1n, 1n), ev("a", 90, "subscribed", 1n, 1n)];
-    const state: KeeperState = { ...EMPTY_STATE };
+    const state: KeeperState = emptyState();
     const res = await tick(chain, state, mkCfg(), silent);
     assert.equal(res.events, 1);
     assert.deepEqual(state.candidates, ["1"]);
@@ -126,7 +126,7 @@ describe("keeper event ingestion", () => {
     ];
     chain.due.add("1");
     chain.due.add("2");
-    const state: KeeperState = { ...EMPTY_STATE };
+    const state: KeeperState = emptyState();
 
     await tick(chain, state, mkCfg(), silent);
     assert.deepEqual(state.candidates, ["2"]);
@@ -141,6 +141,7 @@ describe("keeper tick charging", () => {
     chain.due.add("1");
     chain.due.add("3");
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 100,
       lastEventId: null,
       candidates: ["1", "2", "3"],
@@ -153,6 +154,7 @@ describe("keeper tick charging", () => {
       due: 2,
       charged: 2,
       failed: 0,
+      skipped: 0,
       events: 0,
       cursor: 100,
     });
@@ -167,6 +169,7 @@ describe("keeper tick charging", () => {
     chain.due.add("1");
     chain.due.add("2");
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 100,
       lastEventId: null,
       candidates: ["1", "2"],
@@ -179,6 +182,7 @@ describe("keeper tick charging", () => {
       due: 2,
       charged: 0,
       failed: 0,
+      skipped: 0,
       events: 0,
       cursor: 100,
     });
@@ -192,6 +196,7 @@ describe("keeper tick charging", () => {
     chain.latest = 100;
     chain.due = new Set(["1", "2", "3", "4"]);
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 100,
       lastEventId: null,
       candidates: ["1", "2", "3", "4"],
@@ -204,6 +209,7 @@ describe("keeper tick charging", () => {
       due: 2,
       charged: 2,
       failed: 0,
+      skipped: 0,
       events: 0,
       cursor: 100,
     });
@@ -219,6 +225,7 @@ describe("keeper tick charging", () => {
     chain.failIsDue.add("2");
     chain.failCharge.add("3");
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 100,
       lastEventId: null,
       candidates: ["1", "2", "3", "4", "5"],
@@ -231,6 +238,7 @@ describe("keeper tick charging", () => {
       due: 4,
       charged: 3,
       failed: 2,
+      skipped: 0,
       events: 0,
       cursor: 100,
     });
@@ -244,6 +252,7 @@ describe("keeper tick charging", () => {
     chain.latest = 100;
     chain.due = new Set(["1", "2"]);
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 100,
       lastEventId: null,
       candidates: ["1", "2"],
@@ -276,7 +285,7 @@ describe("keeper cursor persistence & recovery", () => {
       const chain = new FakeChain();
       chain.latest = 100;
       chain.events = [ev("a", 90, "subscribed", 1n, 1n)];
-      const state: KeeperState = { ...EMPTY_STATE };
+      const state: KeeperState = emptyState();
       await tick(chain, state, mkCfg(), silent);
       await saveState(path, state);
 
@@ -302,7 +311,7 @@ describe("keeper cursor persistence & recovery", () => {
     // Simulate an event that occurred while we were down, within the gap window.
     chain.events = [ev("missed", 99_000, "subscribed", 7n, 1n)];
     chain.due.add("7");
-    const state: KeeperState = { cursor: 10, lastEventId: null, candidates: [] };
+    const state: KeeperState = { ...emptyState(), cursor: 10, lastEventId: null, candidates: [] };
 
     const res = await tick(chain, state, mkCfg(), silent, { gapWindow: 17_280 });
     assert.equal(res.events, 1);
@@ -318,7 +327,7 @@ describe("keeper cursor persistence & recovery", () => {
       ev("old", 1, "subscribed", 1n, 1n), // outside window
       ev("new", 99_500, "subscribed", 2n, 1n), // inside window
     ];
-    const state: KeeperState = { ...EMPTY_STATE };
+    const state: KeeperState = emptyState();
     const res = await tick(chain, state, mkCfg(), silent, { backfillWindow: 1_000 });
     assert.equal(res.events, 1);
     assert.deepEqual(state.candidates, ["2"]);
@@ -327,11 +336,138 @@ describe("keeper cursor persistence & recovery", () => {
 
 describe("state.applyEvent", () => {
   it("is idempotent", () => {
-    const s: KeeperState = { ...EMPTY_STATE };
+    const s: KeeperState = emptyState();
     const e = { name: "subscribed", subId: 1n, planId: 1n };
     applyEvent(s, e);
     applyEvent(s, e);
     assert.deepEqual(s.candidates, ["1"]);
+  });
+});
+
+describe("backing off from failing subscriptions (#163)", () => {
+  function setup() {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due.add("1");
+    chain.due.add("2");
+    chain.failCharge.add("1");
+    const state: KeeperState = { ...emptyState(), cursor: 100, candidates: ["1", "2"] };
+    return { chain, state };
+  }
+  const opts = { failureThreshold: 3, backoffCapTicks: 4 };
+
+  it("records consecutive failures in the state and skips after the threshold, growing to the cap", async () => {
+    const { chain, state } = setup();
+    const attemptsOn1: number[] = [];
+    const skippedPerTick: number[] = [];
+    for (let t = 1; t <= 24; t++) {
+      const before = chain.chargeCalls.filter((id) => id === "1").length;
+      const result = await tick(chain, state, mkCfg(), silent, opts);
+      attemptsOn1.push(chain.chargeCalls.filter((id) => id === "1").length - before);
+      skippedPerTick.push(result.skipped);
+    }
+    // Ticks at which subscription 1 was attempted: 3 in a row, then gaps of
+    // 1, 2, 4 skipped ticks, then the cap (4) from there on.
+    const attemptedAt = attemptsOn1.flatMap((n, i) => (n > 0 ? [i + 1] : []));
+    assert.deepEqual(attemptedAt, [1, 2, 3, 5, 8, 13, 18, 23]);
+    assert.equal(state.failures["1"]?.count, 8);
+    assert.ok(skippedPerTick.some((n) => n === 1), "skips are counted in the tick result");
+    // Subscription 2 is unaffected and charged every tick.
+    assert.equal(chain.charged.filter((id) => id === "2").length, 24);
+    assert.equal(state.failures["2"], undefined);
+  });
+
+  it("a success resets the counter", async () => {
+    const { chain, state } = setup();
+    for (let t = 0; t < 4; t++) await tick(chain, state, mkCfg(), silent, opts);
+    assert.equal(state.failures["1"]?.count, 3, "the 4th tick was a backoff skip");
+    chain.failCharge.delete("1");
+    while (state.failures["1"]) await tick(chain, state, mkCfg(), silent, opts);
+    assert.ok(chain.charged.includes("1"));
+    assert.equal(state.failures["1"], undefined);
+  });
+
+  it("skipped subscriptions are logged at debug", async () => {
+    const { chain, state } = setup();
+    const debug: string[] = [];
+    const log: Logger = { ...silent, debug: (msg) => debug.push(msg) };
+    for (let t = 0; t < 4; t++) await tick(chain, state, mkCfg(), log, opts);
+    assert.ok(debug.includes("skipping subscription after repeated failures"));
+  });
+
+  it("failures survive a restart through the state file", async () => {
+    const { chain, state } = setup();
+    for (let t = 0; t < 3; t++) await tick(chain, state, mkCfg(), silent, opts);
+    const dir = await mkdtemp(join(tmpdir(), "keeper-backoff-"));
+    try {
+      await saveState(join(dir, "s.json"), state);
+      const reloaded = await loadState(join(dir, "s.json"));
+      assert.deepEqual(reloaded.failures, state.failures);
+      assert.equal(reloaded.tick, 3);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("pruning finished subscriptions (#164)", () => {
+  it("cancel removes the id and everything recorded about it", () => {
+    const s = emptyState();
+    applyEvent(s, { name: "subscribed", subId: 1n, planId: 9n });
+    s.failures["1"] = { count: 2, retryAtTick: 0 };
+    applyEvent(s, { name: "cancelled", subId: 1n });
+    assert.deepEqual([s.candidates, s.plans, s.failures], [[], {}, {}]);
+  });
+
+  it("plan deactivation removes that plan's subscriptions only", () => {
+    const s = emptyState();
+    applyEvent(s, { name: "subscribed", subId: 1n, planId: 9n });
+    applyEvent(s, { name: "subscribed", subId: 2n, planId: 9n });
+    applyEvent(s, { name: "subscribed", subId: 3n, planId: 4n });
+    applyEvent(s, { name: "plan_deactivated", planId: 9n });
+    assert.deepEqual(s.candidates, ["3"]);
+    assert.deepEqual(s.plans, { "3": "4" });
+  });
+
+  it("no pruning while subscriptions are live (and charged events change nothing)", () => {
+    const s = emptyState();
+    applyEvent(s, { name: "subscribed", subId: 1n, planId: 9n });
+    applyEvent(s, { name: "charged", subId: 1n });
+    applyEvent(s, { name: "plan_deactivated", planId: 5n });
+    assert.deepEqual(s.candidates, ["1"]);
+    assert.deepEqual(s.plans, { "1": "9" });
+  });
+
+  it("a resubscribe (new id) is unaffected by the old id's cancel", () => {
+    const s = emptyState();
+    applyEvent(s, { name: "subscribed", subId: 1n, planId: 9n });
+    applyEvent(s, { name: "cancelled", subId: 1n });
+    applyEvent(s, { name: "subscribed", subId: 2n, planId: 9n });
+    assert.deepEqual(s.candidates, ["2"]);
+    assert.deepEqual(s.plans, { "2": "9" });
+  });
+
+  it("the state file stays bounded with 1,000 cancelled subscriptions", async () => {
+    const chain = new FakeChain();
+    // 1,000 subscriptions across ledgers 10-29, each cancelled later (40-59).
+    for (let i = 1n; i <= 1000n; i++) {
+      const offset = Number((i - 1n) / 50n);
+      chain.events.push(ev(`s${i}`, 10 + offset, "subscribed", i, 1n + (i % 5n)));
+      chain.events.push(ev(`c${i}`, 40 + offset, "cancelled", i));
+    }
+    chain.latest = 60;
+    const state = emptyState();
+    await tick(chain, state, mkCfg(), silent, { backfillWindow: 1_000 });
+    const dir = await mkdtemp(join(tmpdir(), "keeper-prune-"));
+    try {
+      await saveState(join(dir, "s.json"), state);
+      const size = (await readFile(join(dir, "s.json"), "utf8")).length;
+      assert.deepEqual(state.candidates, []);
+      assert.deepEqual(state.plans, {});
+      assert.ok(size < 300, `state file is ${size} bytes`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -340,7 +476,7 @@ describe("debug logging of is_due (#161)", () => {
     const chain = new FakeChain();
     chain.latest = 100;
     chain.due.add("2");
-    const state: KeeperState = { cursor: 100, lastEventId: null, candidates: ["1", "2"] };
+    const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1", "2"] };
     const debug: Record<string, unknown>[] = [];
     const log: Logger = { ...silent, debug: (msg, fields) => msg === "is_due result" && debug.push(fields ?? {}) };
     await tick(chain, state, mkCfg({ dryRun: true }), log);
@@ -360,6 +496,7 @@ describe("structured tick metrics", () => {
     chain.failIsDue.add("2");
     chain.failCharge.add("3");
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 110,
       lastEventId: null,
       candidates: ["1", "2", "3"],
@@ -419,6 +556,7 @@ describe("GET /healthz endpoint", () => {
         due: 3,
         charged: 2,
         failed: 1,
+        skipped: 0,
         events: 2,
         cursor: 450,
       };
@@ -556,7 +694,7 @@ describe("keeper RPC retry & backoff", () => {
       },
     };
 
-    const state: KeeperState = { ...EMPTY_STATE };
+    const state: KeeperState = emptyState();
     const { sleep, delays } = makeFakeSleep();
 
     const result = await tick(
@@ -578,6 +716,7 @@ describe("keeper RPC retry & backoff", () => {
       due: 1,
       charged: 1,
       failed: 0,
+      skipped: 0,
       events: 1,
       cursor: 100,
     });
@@ -622,6 +761,7 @@ describe("keeper RPC retry & backoff", () => {
     };
 
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 100,
       lastEventId: null,
       candidates: ["1", "2", "3"],
@@ -647,6 +787,7 @@ describe("keeper RPC retry & backoff", () => {
       due: 2,
       charged: 1,
       failed: 2,
+      skipped: 0,
       events: 0,
       cursor: 100,
     });
@@ -677,7 +818,7 @@ describe("keeper RPC retry & backoff", () => {
       },
     };
 
-    const state: KeeperState = { ...EMPTY_STATE };
+    const state: KeeperState = emptyState();
     const { sleep, delays } = makeFakeSleep();
 
     await assert.rejects(
@@ -736,6 +877,7 @@ describe("keeper RPC retry & backoff", () => {
     };
 
     const state: KeeperState = {
+      ...emptyState(),
       cursor: 100,
       lastEventId: null,
       candidates: ["1", "2", "3"],
@@ -761,6 +903,7 @@ describe("keeper RPC retry & backoff", () => {
       due: 2,
       charged: 1,
       failed: 2,
+      skipped: 0,
       events: 0,
       cursor: 100,
     });
@@ -788,7 +931,7 @@ describe("keeper RPC retry & backoff", () => {
       },
     };
 
-    const state: KeeperState = { cursor: 90, lastEventId: null, candidates: [] };
+    const state: KeeperState = { ...emptyState(), cursor: 90, lastEventId: null, candidates: [] };
     const { sleep, delays } = makeFakeSleep();
 
     await assert.rejects(
@@ -824,7 +967,7 @@ describe("keeper RPC retry & backoff", () => {
         return 2n;
       },
     });
-    const state: KeeperState = { ...EMPTY_STATE };
+    const state: KeeperState = emptyState();
     const { sleep, delays } = makeFakeSleep();
 
     const recovered = await reconcile(

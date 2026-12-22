@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 
-import { STATE_VERSION, loadState, migrateState, saveState } from "./state.js";
+import { STATE_VERSION, emptyState, loadState, migrateState, saveState } from "./state.js";
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "keeper-state-version-"));
@@ -17,11 +17,14 @@ async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
 
 const LEGACY = { cursor: 51234, lastEventId: "0000220046184316928-0000000001", candidates: ["7", "3"] };
 
+/** What a file written before the later state fields loads as: same progress, the rest empty. */
+const LOADED = { ...emptyState(), ...LEGACY };
+
 describe("state file version (#165)", () => {
   it("writes the current version into every saved file", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
-      await saveState(path, { cursor: 9, lastEventId: null, candidates: [] });
+      await saveState(path, { ...emptyState(), cursor: 9, lastEventId: null, candidates: [] });
       assert.equal(JSON.parse(await readFile(path, "utf8")).version, STATE_VERSION);
     });
   });
@@ -32,11 +35,11 @@ describe("state file version (#165)", () => {
       await writeFile(path, JSON.stringify(LEGACY, null, 2), "utf8");
 
       const state = await loadState(path);
-      assert.deepEqual(state, LEGACY, "cursor, lastEventId and candidates survive the migration");
+      assert.deepEqual(state, LOADED, "cursor, lastEventId and candidates survive the migration");
 
       // The next save writes the current format with the same progress.
       await saveState(path, state);
-      assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { version: STATE_VERSION, ...LEGACY });
+      assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { version: STATE_VERSION, ...LOADED });
     });
   });
 
@@ -44,7 +47,7 @@ describe("state file version (#165)", () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
       await writeFile(path, JSON.stringify({ version: 0, ...LEGACY }), "utf8");
-      assert.deepEqual(await loadState(path), LEGACY);
+      assert.deepEqual(await loadState(path), LOADED);
     });
   });
 
@@ -52,7 +55,7 @@ describe("state file version (#165)", () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
       await writeFile(path, JSON.stringify({ version: STATE_VERSION, ...LEGACY }), "utf8");
-      assert.deepEqual(await loadState(path), LEGACY);
+      assert.deepEqual(await loadState(path), LOADED);
     });
   });
 

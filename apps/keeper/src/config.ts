@@ -1,5 +1,7 @@
 import { StrKey } from "@stellar/stellar-sdk";
 import { parseLogLevel, type Level } from "./logger.js";
+import { MAX_JITTER_PERCENT } from "./policy.js";
+import { errorMessage } from "./util.js";
 
 export const DEFAULT_HEALTH_HOST = "127.0.0.1";
 export const DEFAULT_HEALTH_PORT = 8080;
@@ -16,6 +18,10 @@ export interface Config {
   maxChargesPerTick: number;
   shutdownGraceSeconds: number;
   dryRun: boolean;
+  /** Randomize each sleep by up to this percentage, 0-50 (#162). */
+  pollJitterPercent: number;
+  /** Consecutive failed charges before a subscription backs off (#163). */
+  failureThreshold: number;
   healthHost: string;
   healthPort: number;
   rpcMaxAttempts: number;
@@ -53,10 +59,18 @@ export function createStartupSummary(cfg: Config, statePath: string): StartupSum
   };
 }
 
+/** A setting the keeper cannot run with; `--once` exits 2 on it (#159). */
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
   if (value === undefined || value.trim() === "") {
-    throw new Error(`Missing required environment variable ${name}`);
+    throw new ConfigError(`Missing required environment variable ${name}`);
   }
   return value.trim();
 }
@@ -68,7 +82,19 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   }
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new Error(`${name} must be a positive integer, got "${raw}"`);
+    throw new ConfigError(`${name} must be a positive integer, got "${raw}"`);
+  }
+  return parsed;
+}
+
+function intInRange(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new ConfigError(`${name} must be an integer from ${min} to ${max}, got "${raw}"`);
   }
   return parsed;
 }
@@ -80,7 +106,7 @@ function positiveNumber(env: NodeJS.ProcessEnv, name: string, fallback: number):
   }
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error(`${name} must be a non-negative number, got "${raw}"`);
+    throw new ConfigError(`${name} must be a non-negative number, got "${raw}"`);
   }
   return parsed;
 }
@@ -92,20 +118,28 @@ function portInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number
   }
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
-    throw new Error(`${name} must be an integer between 0 and 65535, got "${raw}"`);
+    throw new ConfigError(`${name} must be an integer between 0 and 65535, got "${raw}"`);
   }
   return parsed;
+}
+
+function logLevelFromEnv(env: NodeJS.ProcessEnv): Level {
+  try {
+    return parseLogLevel(env["LOG_LEVEL"]);
+  } catch (err) {
+    throw new ConfigError(errorMessage(err));
+  }
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const contractId = required(env, "CONTRACT_ID");
   if (!StrKey.isValidContract(contractId)) {
-    throw new Error(`${contractId} is not a valid CONTRACT_ID (expected a C... contract address)`);
+    throw new ConfigError(`${contractId} is not a valid CONTRACT_ID (expected a C... contract address)`);
   }
 
   const keeperSecret = required(env, "KEEPER_SECRET");
   if (!StrKey.isValidEd25519SecretSeed(keeperSecret)) {
-    throw new Error("KEEPER_SECRET is not a valid secret key");
+    throw new ConfigError("KEEPER_SECRET is not a valid secret key");
   }
 
   const rawHealthHost = env["HEALTH_HOST"]?.trim();
@@ -119,7 +153,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const maxDelayFallback = Math.max(DEFAULT_RPC_RETRY_MAX_DELAY_MS, rpcRetryBaseDelayMs);
   const rpcRetryMaxDelayMs = positiveInt(env, "RPC_RETRY_MAX_DELAY_MS", maxDelayFallback);
   if (rpcRetryMaxDelayMs < rpcRetryBaseDelayMs) {
-    throw new Error(
+    throw new ConfigError(
       `RPC_RETRY_MAX_DELAY_MS (${rpcRetryMaxDelayMs}) must be >= RPC_RETRY_BASE_DELAY_MS (${rpcRetryBaseDelayMs})`,
     );
   }
@@ -133,8 +167,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     shutdownGraceSeconds: positiveInt(env, "SHUTDOWN_GRACE_SECONDS", 30),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    pollJitterPercent: intInRange(env, "POLL_JITTER_PERCENT", 0, 0, MAX_JITTER_PERCENT),
+    failureThreshold: positiveInt(env, "FAILURE_THRESHOLD", 3),
     minBalanceXlm: positiveNumber(env, "MIN_BALANCE_XLM", 5),
-    logLevel: parseLogLevel(env["LOG_LEVEL"]),
+    logLevel: logLevelFromEnv(env),
     healthHost,
     healthPort: portInt(env, "HEALTH_PORT", DEFAULT_HEALTH_PORT),
     rpcMaxAttempts,

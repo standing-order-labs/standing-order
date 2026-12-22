@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 
-import { loadState, nodeStateFs, renameWithRetry, saveState, type StateFs } from "./state.js";
+import { emptyState, loadState, nodeStateFs, renameWithRetry, saveState, type StateFs } from "./state.js";
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "keeper-state-atomic-"));
@@ -15,8 +15,8 @@ async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   }
 }
 
-const OLD = { cursor: 10, lastEventId: "old", candidates: ["1"] };
-const NEW = { cursor: 11, lastEventId: "new", candidates: ["1", "2"] };
+const OLD = { ...emptyState(), cursor: 10, lastEventId: "old", candidates: ["1"] };
+const NEW = { ...emptyState(), cursor: 11, lastEventId: "new", candidates: ["1", "2"] };
 
 function errno(code: string): NodeJS.ErrnoException {
   return Object.assign(new Error(`${code}: simulated`), { code });
