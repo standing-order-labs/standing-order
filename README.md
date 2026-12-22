@@ -49,13 +49,13 @@ Merchant                    Subscriber                 Keeper (anyone)
    |                         | cancel(sub_id) at any time    |
 ```
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md).
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md). To exercise the live testnet contract yourself, step by step, see [`docs/TESTNET_WALKTHROUGH.md`](docs/TESTNET_WALKTHROUGH.md).
 
 ## Contract API (`subscription-manager`)
 
 | Function          | Caller     | Description                                                       |
 | ----------------- | ---------- | ----------------------------------------------------------------- |
-| `init_admin` | initial admin | Set the contract admin once. |
+| `__constructor` | deployer, initial admin | Set the contract admin, once, at deployment. |
 | `nominate_admin` | current admin | Nominate a new admin in a two-step transfer. |
 | `accept_admin` | pending admin | Accept a pending admin nomination and clear the pending role. |
 | `pause` | current admin | Pause plan creation, subscriptions, and charges. |

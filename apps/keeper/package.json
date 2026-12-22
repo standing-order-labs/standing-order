@@ -14,11 +14,12 @@
     "start": "node --env-file=.env dist/index.js",
     "once": "node --env-file=.env dist/index.js --once",
     "dev": "tsx --env-file=.env src/index.ts",
+    "verify-outcome-log": "tsx src/verify-outcome-log.ts",
     "test": "node --test --import tsx src/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "dependencies": {
