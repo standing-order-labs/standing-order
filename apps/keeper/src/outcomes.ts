@@ -60,7 +60,7 @@ export function createOutcomeLogger(
             step: entry.step,
             error: entry.error,
             ledger: entry.ledger ?? null,
-            signature: keypair.sign(Buffer.from(canonicalPayload(entry), "utf8")).toString("base64"),
+            signature: Buffer.from(keypair.sign(Buffer.from(canonicalPayload(entry), "utf8"))).toString("base64"),
             publicKey: keypair.publicKey(),
           })
         : JSON.stringify({

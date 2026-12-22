@@ -182,7 +182,7 @@ impl SubscriptionManager {
         }
 
         storage::extend_instance(&env);
-        let plan_id = storage::next_plan_id(&env);
+        let plan_id = storage::next_plan_id(&env)?;
         let plan = Plan {
             merchant: merchant.clone(),
             token: token.clone(),
@@ -382,6 +382,8 @@ impl SubscriptionManager {
     /// paid now and the first charge becomes due when the trial ends. To allow
     /// later charges the subscriber must also call the token's
     /// `approve(subscriber, <this contract>, amount, live_until_ledger)`.
+    ///
+    /// Rejects `SelfSubscription` when `subscriber` is the plan's merchant.
     pub fn subscribe(env: Env, subscriber: Address, plan_id: u64) -> Result<u64, Error> {
         if storage::is_paused(&env) {
             return Err(Error::ContractPaused);
@@ -407,6 +409,8 @@ impl SubscriptionManager {
     /// `allowance` is the total token amount this contract may later pull via
     /// `charge`; it is not an unlimited approval. `live_until_ledger` is the
     /// token allowance expiration ledger.
+    ///
+    /// Rejects `SelfSubscription` when `subscriber` is the plan's merchant.
     pub fn subscribe_with_approval(
         env: Env,
         subscriber: Address,
@@ -591,6 +595,32 @@ impl SubscriptionManager {
         storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)
     }
 
+    /// Return the current charge state of a subscription.
+    ///
+    /// `Cancelled` reflects stored state. `Paused` means the contract is paused
+    /// or the plan is inactive. Otherwise, `Due` means the next charge time has
+    /// arrived; `Active` means it has not. This view does not change the stored
+    /// subscription status. Returns `SubscriptionNotFound` for an unknown id
+    /// and `PlanNotFound` if the subscription's plan is unavailable.
+    pub fn get_subscription_status(env: Env, sub_id: u64) -> Result<SubscriptionStatus, Error> {
+        let sub = storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)?;
+        if sub.status == SubscriptionStatus::Cancelled {
+            return Ok(SubscriptionStatus::Cancelled);
+        }
+        if storage::is_paused(&env) {
+            return Ok(SubscriptionStatus::Paused);
+        }
+        let plan = storage::get_plan(&env, sub.plan_id).ok_or(Error::PlanNotFound)?;
+        if !plan.active {
+            return Ok(SubscriptionStatus::Paused);
+        }
+        if env.ledger().timestamp() >= sub.next_charge {
+            Ok(SubscriptionStatus::Due)
+        } else {
+            Ok(SubscriptionStatus::Active)
+        }
+    }
+
     pub fn plan_count(env: Env) -> u64 {
         storage::plan_count(&env)
     }
@@ -707,6 +737,9 @@ fn subscription_plan(env: &Env, subscriber: &Address, plan_id: u64) -> Result<(P
     if !plan.active {
         return Err(Error::PlanInactive);
     }
+    if *subscriber == plan.merchant {
+        return Err(Error::SelfSubscription);
+    }
     if storage::get_active_subscription(env, subscriber, plan_id).is_some() {
         return Err(Error::DuplicateActiveSubscription);
     }
@@ -770,7 +803,7 @@ fn create_subscription(
     }
 
     storage::extend_instance(env);
-    let sub_id = storage::next_sub_id(env);
+    let sub_id = storage::next_sub_id(env)?;
     let sub = Subscription {
         plan_id,
         subscriber: subscriber.clone(),

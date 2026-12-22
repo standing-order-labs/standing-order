@@ -49,13 +49,13 @@ Merchant                    Subscriber                 Keeper (anyone)
    |                         | cancel(sub_id) at any time    |
 ```
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md).
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md). To exercise the live testnet contract yourself, step by step, see [`docs/TESTNET_WALKTHROUGH.md`](docs/TESTNET_WALKTHROUGH.md).
 
 ## Contract API (`subscription-manager`)
 
 | Function          | Caller     | Description                                                       |
 | ----------------- | ---------- | ----------------------------------------------------------------- |
-| `init_admin` | initial admin | Set the contract admin once. |
+| `__constructor` | deployer, initial admin | Set the contract admin, once, at deployment. |
 | `nominate_admin` | current admin | Nominate a new admin in a two-step transfer. |
 | `accept_admin` | pending admin | Accept a pending admin nomination and clear the pending role. |
 | `pause` | current admin | Pause plan creation, subscriptions, and charges. |
@@ -77,6 +77,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
 | `get_plan` | anyone | Read a plan by `plan_id`. |
 | `get_subscription` | anyone | Read a subscription by `sub_id`. |
+| `get_subscription_status` | anyone | Read whether a subscription is active, due, cancelled, or paused. |
 | `plan_count` | anyone | Return the number of plans created. |
 | `subscription_count` | anyone | Return the number of subscriptions created. |
 | `active_subscriber_count` | anyone | Return the active-subscriber count for a plan. |
@@ -129,11 +130,14 @@ stellar keys generate deployer --network testnet --fund
 ./scripts/deploy.sh subscription-manager testnet deployer
 ```
 
+To call the contract from TypeScript, use [`@standing-order/sdk`](packages/sdk/README.md): a typed client generated from the testnet deployment, with a create-a-plan-and-subscribe example.
+
 ## Repository layout
 
 ```text
 contracts/subscription-manager/   Soroban contract (lib, types, storage, events, tests)
 docs/                             Architecture, roadmap, deployment records, issue backlog
+packages/sdk/                     @standing-order/sdk: TypeScript client generated from the contract
 scripts/                          build / test / deploy helpers
 .github/                          CI, issue + PR templates, Dependabot
 ```
@@ -143,7 +147,7 @@ scripts/                          build / test / deploy helpers
 | Repository                | Purpose                                                  | Status  |
 | ------------------------- | -------------------------------------------------------- | ------- |
 | `standing-order`          | Soroban contracts (this repo)                            | Active  |
-| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | Planned |
+| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | In this repo as [`packages/sdk`](packages/sdk/README.md) |
 | `standing-order-keeper`   | Keeper bot that scans subscriptions and calls `charge`   | Planned |
 | `standing-order-app`      | Next.js demo with Freighter on testnet                   | In progress |
 

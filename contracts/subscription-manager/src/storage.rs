@@ -15,21 +15,22 @@ pub fn extend_instance(env: &Env) {
         .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
-fn next_id(env: &Env, key: &DataKey) -> u64 {
-    let id: u64 = env.storage().instance().get(key).unwrap_or(0u64) + 1;
+fn next_id(env: &Env, key: &DataKey) -> Result<u64, Error> {
+    let current: u64 = env.storage().instance().get(key).unwrap_or(0u64);
+    let id = current.checked_add(1).ok_or(Error::IdExhausted)?;
     env.storage().instance().set(key, &id);
-    id
+    Ok(id)
 }
 
 fn count(env: &Env, key: &DataKey) -> u64 {
     env.storage().instance().get(key).unwrap_or(0u64)
 }
 
-pub fn next_plan_id(env: &Env) -> u64 {
+pub fn next_plan_id(env: &Env) -> Result<u64, Error> {
     next_id(env, &DataKey::PlanCount)
 }
 
-pub fn next_sub_id(env: &Env) -> u64 {
+pub fn next_sub_id(env: &Env) -> Result<u64, Error> {
     next_id(env, &DataKey::SubCount)
 }
 

@@ -1,0 +1,25 @@
+name: PR guard tests
+
+# Kept apart from pr-guard.yml: a skipped "guard" job here would count as a pass for that required check.
+on:
+  pull_request:
+    paths:
+      - "scripts/pr-guard.*"
+      - ".github/workflows/pr-guard*.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  guard-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Test the guard
+        run: node --test scripts/pr-guard.test.mjs

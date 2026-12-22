@@ -10,6 +10,8 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Added
 
+- Tests that `TokenAllowed` and `TokenDisallowed` include their token address and failed allow-list changes emit no event (`#135`).
+- `get_subscription_status(sub_id)` reports whether a subscription is active, due, cancelled or paused without changing its stored status (`#146`).
 - `set_plan_metadata_hash(plan_id, hash)` and `get_plan_metadata_hash(plan_id)` let a merchant anchor and a subscriber verify a 32-byte hash of a plan's off-chain terms document. Stored separately from `Plan`, merchant-only, allowed while paused, and emits `PlanMetadataHashSet`. Has no effect on `create_plan`, `subscribe` or `charge` (`#113`).
 - A keeper outcome log: with `OUTCOME_LOG_PATH` set, every failed `is_due` check or failed `charge` appends one append-only JSON line recording what the keeper saw. With `OUTCOME_LOG_SIGN=true`, each line is also signed with the keeper's existing key for offline verification. Disabled (no file written) unless `OUTCOME_LOG_PATH` is set (`#110`).
 - Tests pinning down `disallow_token`'s effect on existing plans and subscriptions: it blocks `create_plan` only, not `subscribe` (including new subscribers joining after the token was disallowed), `charge`, or `cancel` (`#114`).
@@ -20,10 +22,12 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Tests that each charge consumes exactly the plan amount of allowance, that an allowance for two periods stops the third charge with `PaymentFailed`, and that a failed charge leaves allowance, balances and the schedule unchanged (`#136`).
 - A test that a charge fails with `PaymentFailed` when the subscriber has enough allowance but a balance below the plan amount, leaving the subscription and the merchant balance unchanged (`#137`).
 - A test that `list_plans` keeps merchants with interleaved plan creation separate, in creation order, and returns an empty list for a merchant with no plans (`#143`).
+- A test that `list_subscriptions` retains cancelled ids in creation order after resubscription, with pagination independent of page size (`#142`).
 - A test that the read-only functions keep returning correct data while the contract is paused, and that `is_due` is false for every subscription until unpause (`#134`).
 
 ### Changed
 
+- `subscribe` and `subscribe_with_approval` reject a plan's current merchant with `SelfSubscription` (`26`), recorded in ADR 0010 (`#151`).
 - `create_plan` rejects periods longer than `MAX_PERIOD_SECS` (ten 365-day years, 315,360,000 seconds) with `InvalidPeriod`. Existing plans are not affected (`#149`).
 - A corrupt keeper state file now fails with an error that names the file and suggests deleting it, instead of a bare JSON parse error (`#70`).
 

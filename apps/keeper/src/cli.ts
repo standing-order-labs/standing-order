@@ -3,6 +3,8 @@ export interface CliFlags {
   reconcile: boolean;
   forceBackfill: boolean;
   dryRun: boolean;
+  /** With --once: print the tick result as JSON on the last line (#160). */
+  jsonSummary: boolean;
   statePath: string;
 }
 
@@ -14,6 +16,7 @@ export function parseFlags(argv: string[]): CliFlags {
     reconcile: argv.includes("--reconcile"),
     forceBackfill: argv.includes("--force-backfill"),
     dryRun: argv.includes("--dry-run"),
+    jsonSummary: argv.includes("--json-summary"),
     statePath,
   };
 }

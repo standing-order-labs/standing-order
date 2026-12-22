@@ -40,6 +40,15 @@ stateDiagram-v2
 
 A plan may be deactivated by its merchant at any time. A deactivated plan accepts no new subscribers and none of its subscriptions can be charged; subscriptions remain `Active` in storage.
 
+`get_subscription_status(sub_id)` is a read-only, computed view and does not change the stored `Subscription.status`:
+
+- `Cancelled` means the subscription has been cancelled.
+- `Paused` means the contract is paused or the subscription's plan is inactive.
+- `Due` means the plan is active, the contract is not paused, and the ledger timestamp has reached `next_charge`.
+- `Active` means the subscription is active but not yet due.
+- An unknown subscription id returns `SubscriptionNotFound`.
+- If the linked plan record is unavailable, the view returns `PlanNotFound`.
+
 An active plan can also be handed to a new merchant through a two-step transfer (see [Plan ownership transfer](#plan-ownership-transfer)).
 
 ## Subscriber cap
@@ -73,6 +82,24 @@ call returns `DuplicateActiveSubscription` (error code `20`).
 The restriction is scoped to the exact subscriber/plan pair, so a subscriber can
 still subscribe to other plans. `cancel` removes the index entry, allowing the
 subscriber to subscribe to that plan again.
+
+## Self-subscription
+
+A plan's current merchant cannot subscribe to their own plan (decision record:
+[ADR 0010](adr/0010-reject-self-subscription.md)). Both `subscribe` and
+`subscribe_with_approval` check `subscriber == plan.merchant` before any token
+approval, token transfer, or state write, and fail with `SelfSubscription`
+(error code `25`).
+
+- Free-trial plans enforce the same check on `subscribe` and
+  `subscribe_with_approval`.
+- An account that owns one plan can still subscribe to plans owned by other
+  merchants.
+- After a plan ownership transfer (`accept_merchant`), the restriction follows
+  the new `plan.merchant`, so the previous merchant may subscribe and the new
+  merchant may not. Existing subscriptions held by the nominee prior to
+  acceptance stay active and can still be cancelled, though re-subscribing
+  while owning the plan is rejected.
 
 ## Payment flow
 
@@ -218,6 +245,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
 | `get_plan` | none (read-only) | Returns `PlanNotFound` for an unknown id |
 | `get_subscription` | none (read-only) | Returns `SubscriptionNotFound` for an unknown id |
+| `get_subscription_status` | none (read-only) | Returns `Active`, `Due`, `Cancelled` or `Paused`; does not change stored state; errors if the subscription or its plan is unavailable |
 | `plan_count` | none (read-only) | Returns the last issued plan id / number of plans created |
 | `subscription_count` | none (read-only) | Returns the last issued subscription id / number of subscriptions created |
 | `active_subscriber_count` | none (read-only) | Returns the number of `Active` subscriptions on a plan; never counts cancelled ones; `0` for unknown plans |
@@ -236,14 +264,14 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 ## Error codes
 
-The contract returns the following error codes. The canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](../contracts/subscription-manager/src/errors.rs).
+The contract returns the following error codes. The canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](../contracts/subscription-manager/src/errors.rs). Every code is reachable through the public API: `error_coverage::every_error_variant_is_reachable_through_the_public_api` in `test.rs` triggers each one, and `the_variant_list_matches_errors_rs_and_the_architecture_doc` fails if this table and `errors.rs` disagree.
 
 | Code | Name                      | When it is returned                                            |
 | ---- | ------------------------- | -------------------------------------------------------------- |
 | 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
 | 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS` or longer than `MAX_PERIOD_SECS` |
 | 3    | `PlanNotFound`            | No plan exists for the given id                                |
-| 4    | `PlanInactive`            | Plan was deactivated by its merchant (also returned by `nominate_merchant` and `accept_merchant`) |
+| 4    | `PlanInactive`            | Plan was deactivated by its merchant: returned by `subscribe`, `subscribe_with_approval`, `charge`, `set_max_subscribers`, `set_trial_period`, `nominate_merchant` and `accept_merchant` |
 | 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |
 | 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
 | 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
@@ -252,7 +280,7 @@ The contract returns the following error codes. The canonical definitions live i
 | 10   | *(retired)*               | Was `AdminAlreadyInitialized`, returned by the removed `init_admin`. Not reused, so old clients see a clean miss rather than a reassigned meaning. |
 | 11   | `AdminNotInitialized`     | Defensive check in admin-gated functions; unreachable through this contract's own API since the constructor always sets the admin at deployment |
 | 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
-| 13   | `ContractPaused`          | `create_plan`, `subscribe`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
+| 13   | `ContractPaused`          | `create_plan`, `subscribe`, `subscribe_with_approval`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 | 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
 | 16   | `PlanFull`                | `subscribe` when the plan already has `max_subscribers` active subscriptions |
@@ -264,6 +292,24 @@ The contract returns the following error codes. The canonical definitions live i
 | 22   | `SubscriberMismatch`      | A `cancel_many` list contains a subscription that belongs to another subscriber |
 | 23   | `NoPendingMerchant`       | `accept_merchant` or `cancel_merchant_nomination` on a plan with no pending transfer |
 | 24   | `NomineeIsMerchant`       | `nominate_merchant` named the plan's current merchant          |
+| 25   | `IdExhausted`             | Plan or subscription ID counter cannot be incremented          |
+| 26   | `SelfSubscription`        | Merchant attempted to subscribe to their own plan              |
+
+## Contract panic-path review
+
+Review scope: every Rust source file in `contracts/subscription-manager/src`.
+No production `unwrap`, `expect`, `panic!`, or direct-indexing paths remain.
+The test module has one deliberate panic that models an external hostile token
+aborting its `transfer_from`; the contract catches the failed token invocation
+as `PaymentFailed`, so this test-only panic is required to exercise rollback.
+
+| Location | Construct | Decision |
+| -------- | --------- | -------- |
+| `test.rs`, hostile-token `transfer_from` | `panic!` | Retained: deliberate external-contract abort simulation in a test. |
+| `test.rs`, authorization assertions | Direct `auths[0]` indexing | Replaced with optional `first()` checks, which fail as assertions rather than indexing panics. |
+| `test.rs`, cancel-many fixtures | `get_unchecked` | Replaced with safe `get` defaults; fixtures construct the expected number of ids. |
+| `storage.rs`, missing-value reads | `unwrap_or` / `unwrap_or_else` | Retained: these are non-panicking defaults for absent counters, flags, and indexes, not `unwrap()` calls. |
+| `storage.rs`, ID allocation | unchecked `+ 1` | Replaced with `checked_add` and typed `IdExhausted` error (code 25); regression tests cover plan and subscription counters. |
 
 ## Security considerations
 
