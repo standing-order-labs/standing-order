@@ -4,11 +4,14 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StellarChain, type KeeperChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
+import { BALANCE_CHECK_INTERVAL_MS, checkBalance } from "./balance.js";
 import { createStartupSummary, loadConfig } from "./config.js";
 import { heartbeatPath, touchHeartbeat } from "./heartbeat.js";
 import { reconcile, tick, type TickResult } from "./keeper.js";
 import { logger, type Logger } from "./logger.js";
+import { NetworkMismatchError, assertSameNetwork } from "./network.js";
 import { loadState, saveState } from "./state.js";
+import { formatSummary } from "./summary.js";
 import { errorMessage, sleep } from "./util.js";
 
 export interface HealthSnapshot {
@@ -161,10 +164,21 @@ export async function startHealthServer(
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
+  logger.level = cfg.logLevel;
   const flags = parseFlags(process.argv.slice(2));
   const effectiveDryRun = flags.dryRun || cfg.dryRun;
   const chain = new StellarChain(cfg);
   const health = new HealthTracker();
+
+  // Before anything is signed: the RPC must serve the network we sign for (#157).
+  await assertSameNetwork(chain, cfg.networkPassphrase);
+
+  // Fees come out of the keeper's own account; warn before it runs dry (#158).
+  const watchBalance = () =>
+    checkBalance(chain, chain.publicKey, cfg.minBalanceXlm, cfg.networkPassphrase, logger);
+  await watchBalance();
+  const balanceTimer = flags.once ? undefined : setInterval(() => void watchBalance(), BALANCE_CHECK_INTERVAL_MS);
+  balanceTimer?.unref();
 
   let stopping = false;
   let shutdownTimer: NodeJS.Timeout | undefined;
@@ -207,6 +221,8 @@ async function main(): Promise<void> {
     healthUrl: healthServer?.url ?? null,
   });
 
+  let lastResult: TickResult | null = null;
+  let lastError: string | undefined;
   try {
     if (flags.reconcile) {
       await reconcile(
@@ -225,10 +241,13 @@ async function main(): Promise<void> {
         });
         await saveState(flags.statePath, state);
         health.recordTickSuccess(result);
+        lastResult = result;
+        lastError = undefined;
         logger.info("tick complete", { ...result });
       } catch (err) {
         health.recordTickFailure(err);
-        logger.error("tick failed", { error: errorMessage(err) });
+        lastError = errorMessage(err);
+        logger.error("tick failed", { error: lastError });
       }
       // Liveness for the container HEALTHCHECK: the loop is still turning.
       await touchHeartbeat(heartbeatPath()).catch((err) => logger.warn("heartbeat write failed", { error: errorMessage(err) }));
@@ -244,7 +263,12 @@ async function main(): Promise<void> {
     await saveState(flags.statePath, state).catch(() => undefined);
     logger.info("keeper stopped", { cursor: state.cursor });
   } finally {
+    if (balanceTimer) clearInterval(balanceTimer);
     await healthServer?.close();
+  }
+  // Last, after every log line, so `tail -n 1` is the summary (#160).
+  if (flags.once && flags.jsonSummary) {
+    process.stdout.write(`${formatSummary(lastResult, lastError)}\n`);
   }
 }
 
@@ -260,6 +284,6 @@ function isMainModule(): boolean {
 if (isMainModule()) {
   main().catch((err) => {
     logger.error("fatal", { error: errorMessage(err) });
-    process.exit(1);
+    process.exit(err instanceof NetworkMismatchError ? err.exitCode : 1);
   });
 }

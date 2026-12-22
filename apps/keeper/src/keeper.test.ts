@@ -17,7 +17,7 @@ import type { Logger } from "./logger.js";
 import { backoffDelayMs, reconcile, tick, type TickResult } from "./keeper.js";
 import { EMPTY_STATE, applyEvent, loadState, saveState, type KeeperState } from "./state.js";
 
-const silent: Logger = { info: () => {}, warn: () => {}, error: () => {} };
+const silent: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 function makeFakeSleep(): { sleep: (ms: number) => Promise<void>; delays: number[] } {
   const delays: number[] = [];
@@ -335,6 +335,22 @@ describe("state.applyEvent", () => {
   });
 });
 
+describe("debug logging of is_due (#161)", () => {
+  it("logs each is_due result at debug", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due.add("2");
+    const state: KeeperState = { cursor: 100, lastEventId: null, candidates: ["1", "2"] };
+    const debug: Record<string, unknown>[] = [];
+    const log: Logger = { ...silent, debug: (msg, fields) => msg === "is_due result" && debug.push(fields ?? {}) };
+    await tick(chain, state, mkCfg({ dryRun: true }), log);
+    assert.deepEqual(
+      debug.map((f) => [String(f["subId"]), f["due"]]),
+      [["1", false], ["2", true]],
+    );
+  });
+});
+
 describe("structured tick metrics", () => {
   it("emits checked, due, charged, failed, events, cursor, and durationMs matching TickResult", async () => {
     const chain = new FakeChain();
@@ -351,6 +367,7 @@ describe("structured tick metrics", () => {
 
     const emitted: Array<{ name: string; fields?: Record<string, unknown> }> = [];
     const metricLogger: Logger = {
+      debug: () => {},
       info: () => {},
       warn: () => {},
       error: () => {},

@@ -125,6 +125,28 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `SHUTDOWN_GRACE_SECONDS`  | 30      | Maximum graceful shutdown wait before forced exit                                         |
 | `HEALTH_HOST`           | 127.0.0.1 | Bind address for the HTTP `/healthz` server                                               |
 | `HEALTH_PORT`           | 8080      | Port for the HTTP `/healthz` server (`0` disables the HTTP server)                        |
+| `MIN_BALANCE_XLM`       | 5       | Warn when the keeper account holds less than this many XLM. |
+| `LOG_LEVEL`             | info    | `debug`, `info`, `warn` or `error`. Lower levels are not printed. Any other value stops startup. |
+
+### Startup checks
+
+- **Network.** Before anything is signed, the keeper asks the RPC for its network passphrase and compares it with `NETWORK_PASSPHRASE`. If they differ, for example a mainnet RPC with the testnet passphrase, it exits with code **2** and a message naming both values. Fix `STELLAR_RPC_URL` or `NETWORK_PASSPHRASE` so they name the same network.
+- **Balance.** The keeper pays every charge's fee from its own account, so charges stop when it runs dry. At startup, and then once an hour while it runs, it reads the account's native balance. Below `MIN_BALANCE_XLM` it logs a `warn` naming the account's public key (never the secret). On testnet the warning includes a friendbot link to refill it. A failed balance read is logged and does not stop the keeper.
+
+### Log levels
+
+Logs are JSON lines. `LOG_LEVEL=debug` adds one line per subscription checked (`"msg":"is_due result"` with `subId` and `due`) and the balance on each check. It is useful when a subscription is not being charged, but noisy on large deployments. `warn` keeps only problems.
+
+### Machine-readable result
+
+`--json-summary` with `--once` prints the pass's result as the **last line** of output, one JSON object:
+
+```bash
+npm run once -w apps/keeper -- --json-summary | tail -n 1
+# {"ok":true,"checked":3,"due":2,"charged":2,"failed":0,"events":0,"cursor":1234}
+```
+
+If the pass failed, the line is `{"ok":false,"error":"…"}`. Without the flag, output is unchanged.
 
 ## How it works
 

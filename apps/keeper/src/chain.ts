@@ -301,6 +301,18 @@ export class StellarChain implements KeeperChain {
     throw new TransientRpcError(`transaction ${hash} was not confirmed in time`);
   }
 
+  /** The RPC's network passphrase, for the startup check (#157). */
+  async getNetwork(): Promise<{ passphrase: string }> {
+    const res = await this.server.getNetwork();
+    return { passphrase: res.passphrase };
+  }
+
+  /** The account's native balance in stroops (#158). */
+  async nativeBalanceStroops(account: string): Promise<bigint> {
+    const entry = await this.server.getAccountEntry(account);
+    return entry.balance;
+  }
+
   async latestLedger(): Promise<number> {
     const res = await this.server.getLatestLedger();
     return res.sequence;

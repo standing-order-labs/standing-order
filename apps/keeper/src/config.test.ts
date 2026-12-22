@@ -165,3 +165,19 @@ describe("createStartupSummary", () => {
     assert.ok(!summary.includes(rpcUrl), "summary must not contain the RPC URL or credentials");
   });
 });
+
+describe("loadConfig: MIN_BALANCE_XLM and LOG_LEVEL", () => {
+  it("defaults to 5 XLM and info", () => {
+    const cfg = loadConfig(baseEnv());
+    assert.equal(cfg.minBalanceXlm, 5);
+    assert.equal(cfg.logLevel, "info");
+  });
+
+  it("reads both, and rejects bad values", () => {
+    const cfg = loadConfig(baseEnv({ MIN_BALANCE_XLM: "12.5", LOG_LEVEL: "debug" }));
+    assert.equal(cfg.minBalanceXlm, 12.5);
+    assert.equal(cfg.logLevel, "debug");
+    assert.throws(() => loadConfig(baseEnv({ MIN_BALANCE_XLM: "lots" })), /MIN_BALANCE_XLM/);
+    assert.throws(() => loadConfig(baseEnv({ LOG_LEVEL: "loud" })), /LOG_LEVEL/);
+  });
+});
