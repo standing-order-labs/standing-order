@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { analyze, condense, isBlockedBinary, isSensitive, parseAddedLines, scanFile, scanLine } from "./pr-guard.mjs";
+import { analyze, condense, escapeCell, isBlockedBinary, isSensitive, parseAddedLines, scanFile, scanLine } from "./pr-guard.mjs";
 
 const rules = (path, text) => scanLine(path, text).map((f) => f.rule);
 
@@ -341,4 +341,8 @@ test("end to end: hidden threats fail, and only warn for maintainers", () => {
     assert.ok(outside.rules.includes(rule), `${rule} missing from ${outside.rules}`);
   }
   assert.equal(runGuard({ "README.md": "x\n" }, files, "MEMBER").code, 0);
+});
+
+test("file names cannot break out of the summary table", () => {
+  assert.equal(escapeCell("a\\|b\nc"), "a\\\\\\|b c");
 });
