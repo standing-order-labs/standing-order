@@ -119,6 +119,50 @@ fn plan_ids_increment() {
 }
 
 #[test]
+fn exhausted_plan_id_counter_returns_typed_error() {
+    use crate::types::DataKey;
+
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    env.as_contract(&c.contract_id, || {
+        env.storage()
+            .instance()
+            .set(&DataKey::PlanCount, &u64::MAX);
+    });
+
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &c.token.address, &PRICE, &PERIOD),
+        Err(Ok(Error::IdExhausted))
+    );
+    assert_eq!(c.client.plan_count(), u64::MAX);
+}
+
+#[test]
+fn exhausted_subscription_id_counter_returns_typed_error_without_payment() {
+    use crate::types::DataKey;
+
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    env.as_contract(&c.contract_id, || {
+        env.storage()
+            .instance()
+            .set(&DataKey::SubCount, &u64::MAX);
+    });
+    let subscriber_balance = c.token.balance(&c.subscriber);
+
+    assert_eq!(
+        c.client.try_subscribe(&c.subscriber, &plan_id),
+        Err(Ok(Error::IdExhausted))
+    );
+    assert_eq!(c.client.subscription_count(), u64::MAX);
+    assert_eq!(c.token.balance(&c.subscriber), subscriber_balance);
+    assert_eq!(c.token.balance(&c.merchant), 0);
+}
+
+#[test]
 fn create_plan_rejects_non_positive_amount() {
     let env = Env::default();
     let c = setup(&env);
@@ -310,7 +354,7 @@ fn subscribe_with_approval_pays_and_grants_future_allowance_under_one_auth() {
     // Capture it before subsequent token reads replace the test host's auth log.
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, subscriber);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&subscriber));
 
     assert_eq!(sub_id, 1);
     assert_eq!(c.token.balance(&subscriber), PRICE * 2);
@@ -766,7 +810,7 @@ fn set_trial_period_updates_plan_and_requires_merchant_auth() {
     c.client.set_trial_period(&plan_id, &TRIAL);
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&c.merchant));
     assert_eq!(c.client.get_plan(&plan_id).trial_period, TRIAL);
 
     // Setting it back to zero removes the trial.
@@ -1114,7 +1158,7 @@ fn cancel_many_cancels_every_listed_subscription_under_one_signature() {
 
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, who);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&who));
     // One normal `Cancelled` event per subscription, in list order.
     let mut expected = Vec::new(&env);
     for sub_id in ids.iter() {
@@ -1131,7 +1175,8 @@ fn cancel_many_cancels_every_listed_subscription_under_one_signature() {
     }
 
     // The per-plan duplicate guard is released, so the subscriber can come back.
-    let plan_id = c.client.get_subscription(&ids.get_unchecked(0)).plan_id;
+    let first_id = ids.get(0).unwrap_or_default();
+    let plan_id = c.client.get_subscription(&first_id).plan_id;
     c.token_admin.mint(&who, &PRICE);
     c.client.subscribe(&who, &plan_id);
     assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
@@ -1148,9 +1193,9 @@ fn cancel_many_with_a_foreign_id_cancels_nothing() {
     // The foreign id sits between two of the caller's own ids, so the first
     // one would already have been cancelled by a cancel-as-you-go loop.
     let mut list = Vec::new(&env);
-    list.push_back(ids.get_unchecked(0));
+    list.push_back(ids.get(0).unwrap_or_default());
     list.push_back(foreign);
-    list.push_back(ids.get_unchecked(1));
+    list.push_back(ids.get(1).unwrap_or_default());
     assert_eq!(
         c.client.try_cancel_many(&who, &list),
         Err(Ok(Error::SubscriberMismatch))
@@ -1210,9 +1255,9 @@ fn cancel_many_rejects_unknown_cancelled_and_repeated_ids_and_cancels_nothing() 
     let env = Env::default();
     let c = setup(&env);
     let (who, ids) = subscriber_with_subscriptions(&c, 3);
-    let first = ids.get_unchecked(0);
-    let second = ids.get_unchecked(1);
-    let already_cancelled = ids.get_unchecked(2);
+    let first = ids.get(0).unwrap_or_default();
+    let second = ids.get(1).unwrap_or_default();
+    let already_cancelled = ids.get(2).unwrap_or_default();
     c.client.cancel(&already_cancelled);
     let mut live = Vec::new(&env);
     live.push_back(first);
@@ -1253,7 +1298,7 @@ fn cancel_many_accepts_the_maximum_and_rejects_one_more() {
     let (who, ids) = subscriber_with_subscriptions(&c, MAX_CANCEL_MANY);
 
     let mut too_many = ids.clone();
-    too_many.push_back(ids.get_unchecked(0));
+    too_many.push_back(ids.get(0).unwrap_or_default());
     assert_eq!(
         c.client.try_cancel_many(&who, &too_many),
         Err(Ok(Error::BatchTooLarge))
@@ -1282,6 +1327,7 @@ fn new_error_codes_are_stable() {
     assert_eq!(Error::SubscriberMismatch as u32, 22);
     assert_eq!(Error::NoPendingMerchant as u32, 23);
     assert_eq!(Error::NomineeIsMerchant as u32, 24);
+    assert_eq!(Error::IdExhausted as u32, 25);
 }
 
 // ------------------------------------------------------------ subscriber cap
@@ -1318,7 +1364,7 @@ fn set_max_subscribers_updates_plan_and_requires_merchant_auth() {
     c.client.set_max_subscribers(&plan_id, &Some(2));
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&c.merchant));
     assert_eq!(c.client.get_plan(&plan_id).max_subscribers, Some(2));
 
     c.client.set_max_subscribers(&plan_id, &None);
@@ -1522,7 +1568,7 @@ fn cancel_requires_subscriber_authorization() {
 
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, c.subscriber);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&c.subscriber));
 }
 
 // ------------------------------------------------------------ admin & pause
@@ -1541,7 +1587,7 @@ fn init_admin_sets_admin_and_rejects_reinitialization() {
     c.client.init_admin(&admin);
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, admin);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&admin));
     assert_eq!(c.client.get_admin(), Some(admin));
 
     assert_eq!(
@@ -1581,7 +1627,7 @@ fn admin_two_step_transfer_transitions_and_authorization() {
     c.client.nominate_admin(&next_admin);
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, admin);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&admin));
     assert_eq!(c.client.get_admin(), Some(admin));
     assert_eq!(c.client.get_pending_admin(), Some(next_admin.clone()));
 
@@ -1589,7 +1635,7 @@ fn admin_two_step_transfer_transitions_and_authorization() {
     c.client.accept_admin();
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, next_admin);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&next_admin));
     assert_eq!(c.client.get_admin(), Some(next_admin.clone()));
     assert_eq!(c.client.get_pending_admin(), None);
 
@@ -1600,7 +1646,7 @@ fn admin_two_step_transfer_transitions_and_authorization() {
     c.client.pause();
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, next_admin);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&next_admin));
 }
 
 #[test]
@@ -2853,7 +2899,7 @@ fn plan_transfer_moves_ownership_only_after_the_nominee_accepts() {
     c.client.nominate_merchant(&plan_id, &new_merchant);
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&c.merchant));
     let mut expected = Vec::new(&env);
     expected.push_back(emitted(
         &c,
@@ -2875,7 +2921,7 @@ fn plan_transfer_moves_ownership_only_after_the_nominee_accepts() {
     c.client.accept_merchant(&plan_id);
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, new_merchant);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&new_merchant));
     let mut expected = Vec::new(&env);
     expected.push_back(emitted(
         &c,
@@ -2996,7 +3042,7 @@ fn a_cancelled_nomination_cannot_be_accepted() {
     c.client.cancel_merchant_nomination(&plan_id);
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&c.merchant));
     let mut expected = Vec::new(&env);
     expected.push_back(emitted(
         &c,
@@ -3104,12 +3150,12 @@ fn the_previous_merchant_loses_control_and_the_new_one_gains_it() {
     env.mock_all_auths();
     c.client.set_max_subscribers(&plan_id, &Some(3));
     let auths = env.auths();
-    assert_eq!(auths[0].0, new_merchant);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&new_merchant));
     transfer_plan(&c, plan_id, &c.merchant);
     assert_eq!(c.client.get_plan(&plan_id).merchant, c.merchant);
     c.client.deactivate_plan(&plan_id);
     let auths = env.auths();
-    assert_eq!(auths[0].0, c.merchant);
+    assert_eq!(auths.first().map(|auth| &auth.0), Some(&c.merchant));
 }
 
 #[test]

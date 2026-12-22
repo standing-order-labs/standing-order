@@ -271,6 +271,23 @@ The contract returns the following error codes. The canonical definitions live i
 | 22   | `SubscriberMismatch`      | A `cancel_many` list contains a subscription that belongs to another subscriber |
 | 23   | `NoPendingMerchant`       | `accept_merchant` or `cancel_merchant_nomination` on a plan with no pending transfer |
 | 24   | `NomineeIsMerchant`       | `nominate_merchant` named the plan's current merchant          |
+| 25   | `IdExhausted`             | Plan or subscription ID counter cannot be incremented          |
+
+## Contract panic-path review
+
+Review scope: every Rust source file in `contracts/subscription-manager/src`.
+No production `unwrap`, `expect`, `panic!`, or direct-indexing paths remain.
+The test module has one deliberate panic that models an external hostile token
+aborting its `transfer_from`; the contract catches the failed token invocation
+as `PaymentFailed`, so this test-only panic is required to exercise rollback.
+
+| Location | Construct | Decision |
+| -------- | --------- | -------- |
+| `test.rs`, hostile-token `transfer_from` | `panic!` | Retained: deliberate external-contract abort simulation in a test. |
+| `test.rs`, authorization assertions | Direct `auths[0]` indexing | Replaced with optional `first()` checks, which fail as assertions rather than indexing panics. |
+| `test.rs`, cancel-many fixtures | `get_unchecked` | Replaced with safe `get` defaults; fixtures construct the expected number of ids. |
+| `storage.rs`, missing-value reads | `unwrap_or` / `unwrap_or_else` | Retained: these are non-panicking defaults for absent counters, flags, and indexes, not `unwrap()` calls. |
+| `storage.rs`, ID allocation | unchecked `+ 1` | Replaced with `checked_add` and typed `IdExhausted` error (code 25); regression tests cover plan and subscription counters. |
 
 ## Security considerations
 
