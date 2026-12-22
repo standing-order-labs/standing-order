@@ -1,5 +1,7 @@
 import { StrKey } from "@stellar/stellar-sdk";
 
+export const DEFAULT_HEALTH_HOST = "127.0.0.1";
+export const DEFAULT_HEALTH_PORT = 8080;
 export const DEFAULT_RPC_MAX_ATTEMPTS = 4;
 export const DEFAULT_RPC_RETRY_BASE_DELAY_MS = 500;
 export const DEFAULT_RPC_RETRY_MAX_DELAY_MS = 5000;
@@ -13,6 +15,8 @@ export interface Config {
   maxChargesPerTick: number;
   shutdownGraceSeconds: number;
   dryRun: boolean;
+  healthHost: string;
+  healthPort: number;
   rpcMaxAttempts: number;
   rpcRetryBaseDelayMs: number;
   rpcRetryMaxDelayMs: number;
@@ -64,6 +68,18 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   return parsed;
 }
 
+function portInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return fallback;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    throw new Error(`${name} must be an integer between 0 and 65535, got "${raw}"`);
+  }
+  return parsed;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const contractId = required(env, "CONTRACT_ID");
   if (!StrKey.isValidContract(contractId)) {
@@ -75,6 +91,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("KEEPER_SECRET is not a valid secret key");
   }
 
+  const rawHealthHost = env["HEALTH_HOST"]?.trim();
+  const healthHost = rawHealthHost && rawHealthHost.length > 0 ? rawHealthHost : DEFAULT_HEALTH_HOST;
   const rpcMaxAttempts = positiveInt(env, "RPC_MAX_ATTEMPTS", DEFAULT_RPC_MAX_ATTEMPTS);
   const rpcRetryBaseDelayMs = positiveInt(
     env,
@@ -98,6 +116,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     shutdownGraceSeconds: positiveInt(env, "SHUTDOWN_GRACE_SECONDS", 30),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    healthHost,
+    healthPort: portInt(env, "HEALTH_PORT", DEFAULT_HEALTH_PORT),
     rpcMaxAttempts,
     rpcRetryBaseDelayMs,
     rpcRetryMaxDelayMs,

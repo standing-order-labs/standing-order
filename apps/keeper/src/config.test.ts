@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   createStartupSummary,
+  DEFAULT_HEALTH_HOST,
+  DEFAULT_HEALTH_PORT,
   DEFAULT_RPC_MAX_ATTEMPTS,
   DEFAULT_RPC_RETRY_BASE_DELAY_MS,
   DEFAULT_RPC_RETRY_MAX_DELAY_MS,
@@ -83,6 +85,26 @@ describe("loadConfig", () => {
       () => loadConfig(baseEnv({ KEEPER_SECRET: "" })),
       /Missing required environment variable KEEPER_SECRET/,
     );
+  });
+
+  it("uses documented health endpoint defaults and validates overrides", () => {
+    const defaults = loadConfig(baseEnv());
+    assert.equal(defaults.healthHost, DEFAULT_HEALTH_HOST);
+    assert.equal(defaults.healthPort, DEFAULT_HEALTH_PORT);
+
+    const custom = loadConfig(baseEnv({ HEALTH_HOST: "0.0.0.0", HEALTH_PORT: "9090" }));
+    assert.equal(custom.healthHost, "0.0.0.0");
+    assert.equal(custom.healthPort, 9090);
+
+    const disabled = loadConfig(baseEnv({ HEALTH_PORT: "0" }));
+    assert.equal(disabled.healthPort, 0);
+
+    for (const badPort of ["-1", "65536", "abc"]) {
+      assert.throws(
+        () => loadConfig(baseEnv({ HEALTH_PORT: badPort })),
+        /HEALTH_PORT must be an integer between 0 and 65535/,
+      );
+    }
   });
 
   it("uses documented retry defaults when retry env vars are omitted", () => {

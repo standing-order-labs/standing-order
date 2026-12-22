@@ -21,6 +21,31 @@ export interface TickResult {
   cursor: number;
 }
 
+export interface TickMetrics {
+  metric: "keeper.tick";
+  checked: number;
+  due: number;
+  charged: number;
+  failed: number;
+  events: number;
+  cursor: number;
+  durationMs: number;
+}
+
+/** Build structured outcome metrics from a completed tick result. */
+export function buildTickMetrics(result: TickResult, durationMs: number): TickMetrics {
+  return {
+    metric: "keeper.tick",
+    checked: result.checked,
+    due: result.due,
+    charged: result.charged,
+    failed: result.failed,
+    events: result.events,
+    cursor: result.cursor,
+    durationMs,
+  };
+}
+
 export interface RetryPolicy {
   maxAttempts: number;
   baseDelayMs: number;
@@ -113,6 +138,7 @@ export async function tick(
   log: Logger,
   opts: TickOptions = {},
 ): Promise<TickResult> {
+  const startedAt = Date.now();
   const policy = resolvePolicy(cfg);
   const sleepFn = opts.sleep ?? sleep;
 
@@ -179,6 +205,20 @@ export async function tick(
   }
 
   result.cursor = state.cursor;
+  const metrics = buildTickMetrics(result, Date.now() - startedAt);
+  if (log.metric) {
+    log.metric("keeper.tick", {
+      checked: metrics.checked,
+      due: metrics.due,
+      charged: metrics.charged,
+      failed: metrics.failed,
+      events: metrics.events,
+      cursor: metrics.cursor,
+      durationMs: metrics.durationMs,
+    });
+  } else {
+    log.info("tick metrics", { ...metrics });
+  }
   return result;
 }
 

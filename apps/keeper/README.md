@@ -123,12 +123,38 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `RPC_RETRY_BASE_DELAY_MS` | 500     | Initial backoff delay in milliseconds before the first retry                              |
 | `RPC_RETRY_MAX_DELAY_MS`  | 5000    | Upper bound in milliseconds on the delay between retry attempts                           |
 | `SHUTDOWN_GRACE_SECONDS`  | 30      | Maximum graceful shutdown wait before forced exit                                         |
+| `HEALTH_HOST`           | 127.0.0.1 | Bind address for the HTTP `/healthz` server                                               |
+| `HEALTH_PORT`           | 8080      | Port for the HTTP `/healthz` server (`0` disables the HTTP server)                        |
 
 ## How it works
 
 1. `latestLedger` and `getEvents` update the active candidate set from contract events (`reconcile` falls back to `subscription_count` when needed).
 2. For each candidate id, `is_due` is simulated (read-only).
 3. Due subscriptions get a `charge` transaction. A failure, for example `PaymentFailed` when an allowance ran out, is logged and the pass continues.
+
+### Structured metrics
+
+After each completed `tick`, the keeper emits a structured JSON metric line (`kind: "metric"`, `metric: "keeper.tick"`) to standard output via `logger.metric`:
+
+| Field        | Description                                                |
+| ------------ | ---------------------------------------------------------- |
+| `checked`    | Candidate subscriptions evaluated with `is_due`            |
+| `due`        | Subscriptions reported due                                 |
+| `charged`    | Subscriptions successfully charged                         |
+| `failed`     | Subscriptions that failed `is_due` or `charge`             |
+| `events`     | New contract events ingested during the pass               |
+| `cursor`     | Last processed ledger after the pass                       |
+| `durationMs` | Elapsed tick duration in milliseconds                      |
+
+### Health endpoint
+
+In long-running mode (when `--once` is not set and `HEALTH_PORT > 0`), the keeper serves an HTTP health endpoint on `http://<HEALTH_HOST>:<HEALTH_PORT>/healthz` (default `http://127.0.0.1:8080/healthz`):
+
+- **`GET /healthz` / `HEAD /healthz`**:
+  - Returns **`200 OK`** (`status: "ok"`) while the keeper is running and has not failed its latest pass or begun shutting down.
+  - Returns **`503 Service Unavailable`** (`status: "unhealthy"`, with `reason`) if the latest pass threw an error or the process received `SIGINT`/`SIGTERM` and is shutting down.
+  - Response JSON includes `status`, optional `reason`, `startedAt`, `lastTickAt`, and `lastTick` (`TickResult` counters), and never exposes secrets or environment configuration.
+- Other paths return **`404 Not Found`**; methods other than `GET` and `HEAD` return **`405 Method Not Allowed`**.
 
 ### Retry and backoff
 
@@ -139,8 +165,6 @@ Each RPC call (`latestLedger`, `getEvents`, `isDue`, `charge`, and `subscription
   - **Retried (transient)**: Network/socket errors (`ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`, `ENOTFOUND`, `EAI_AGAIN`, fetch/abort timeouts), HTTP `408`/`425`/`429`/`5xx`, JSON-RPC internal/server errors (`-32603`, `-32000..-32099`), `sendTransaction` returning `TRY_AGAIN_LATER`, and transaction confirmation timeouts.
   - **Not retried (permanent)**: Simulation/contract failures (e.g., `PaymentFailed`, `NotDue`, `PlanInactive`), `sendTransaction` returning `ERROR`, on-chain `FAILED` transactions, HTTP `4xx` errors other than `408`/`425`/`429`, JSON-RPC invalid request/params (`-32600`, `-32601`, `-32602`, `-32700`), and unrecognized errors.
 - **Per-subscription isolation**: If `isDue` or `charge` encounters a permanent error or exhausts `RPC_MAX_ATTEMPTS`, the failure is logged and counted, and the keeper continues processing the remaining subscriptions.
-
-Known limits (good contributor issues): no metrics yet.
 
 ## Security
 
@@ -217,4 +241,4 @@ npm run typecheck -w apps/keeper
 npm run build -w apps/keeper
 ```
 
-`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, transient RPC retries with bounded exponential backoff, retry exhaustion, non-retryable permanent errors, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
+`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, structured `keeper.tick` metrics, the `/healthz` endpoint, transient RPC retries with bounded exponential backoff, retry exhaustion, non-retryable permanent errors, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
