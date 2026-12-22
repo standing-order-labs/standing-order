@@ -123,7 +123,11 @@ export class FailureAlerter {
     if (last !== undefined && now - last < ALERT_MIN_INTERVAL_MS) return;
     this.lastSent.set(id, now);
 
-    const payload: AlertPayload = { subscriptionId: id, errorCode: alertErrorCode(outcome.error), keeperPublicKey: this.keeperPublicKey };
+    const payload: AlertPayload = {
+      subscriptionId: id,
+      errorCode: alertErrorCode(outcome.error),
+      keeperPublicKey: this.keeperPublicKey,
+    };
     const sending = this.send(payload, streak);
     this.inFlight.add(sending);
     void sending.finally(() => this.inFlight.delete(sending));
@@ -152,10 +156,19 @@ export class FailureAlerter {
         redirect: "error",
       });
       if (!res.ok) {
-        this.log.warn("failure alert rejected by webhook", { subId: payload.subscriptionId, host, status: res.status });
+        this.log.warn("failure alert rejected by webhook", {
+          subId: payload.subscriptionId,
+          host,
+          status: res.status,
+        });
         return;
       }
-      this.log.info("failure alert sent", { subId: payload.subscriptionId, errorCode: payload.errorCode, failures: streak, host });
+      this.log.info("failure alert sent", {
+        subId: payload.subscriptionId,
+        errorCode: payload.errorCode,
+        failures: streak,
+        host,
+      });
     } catch (err) {
       // Only the error's name: fetch errors can embed the request URL.
       const reason = err instanceof Error ? err.name : "Error";

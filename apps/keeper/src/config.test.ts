@@ -75,10 +75,7 @@ describe("loadConfig", () => {
   });
 
   it("still rejects missing CONTRACT_ID", () => {
-    assert.throws(
-      () => loadConfig(baseEnv({ CONTRACT_ID: "" })),
-      /Missing required environment variable CONTRACT_ID/,
-    );
+    assert.throws(() => loadConfig(baseEnv({ CONTRACT_ID: "" })), /Missing required environment variable CONTRACT_ID/);
   });
 
   it("still rejects missing KEEPER_SECRET", () => {
@@ -169,10 +166,7 @@ describe("loadConfig", () => {
     assert.equal(cfg.rpcRetryBaseDelayMs, 200);
     assert.equal(cfg.rpcRetryMaxDelayMs, 2000);
 
-    assert.throws(
-      () => loadConfig(baseEnv({ RPC_MAX_ATTEMPTS: "0" })),
-      /RPC_MAX_ATTEMPTS must be a positive integer/,
-    );
+    assert.throws(() => loadConfig(baseEnv({ RPC_MAX_ATTEMPTS: "0" })), /RPC_MAX_ATTEMPTS must be a positive integer/);
     assert.throws(
       () =>
         loadConfig(
@@ -235,11 +229,14 @@ describe("loadConfig: POLL_JITTER_PERCENT and FAILURE_THRESHOLD", () => {
   it("accepts 0-50 jitter and rejects anything else as a ConfigError", () => {
     assert.equal(loadConfig(baseEnv({ POLL_JITTER_PERCENT: "50" })).pollJitterPercent, 50);
     for (const bad of ["51", "-1", "12.5", "lots"]) {
-      assert.throws(() => loadConfig(baseEnv({ POLL_JITTER_PERCENT: bad })), (err: unknown) => {
-        assert.ok(err instanceof ConfigError);
-        assert.match(err.message, /POLL_JITTER_PERCENT must be an integer from 0 to 50/);
-        return true;
-      });
+      assert.throws(
+        () => loadConfig(baseEnv({ POLL_JITTER_PERCENT: bad })),
+        (err: unknown) => {
+          assert.ok(err instanceof ConfigError);
+          assert.match(err.message, /POLL_JITTER_PERCENT must be an integer from 0 to 50/);
+          return true;
+        },
+      );
     }
   });
 

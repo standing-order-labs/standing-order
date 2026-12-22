@@ -1,3 +1,5 @@
+import { redactSecrets } from "./util.js";
+
 export type Level = "debug" | "info" | "warn" | "error";
 type Fields = Record<string, unknown>;
 
@@ -11,10 +13,27 @@ export interface Logger {
   metric?(name: string, fields?: Fields): void;
 }
 
+const REDACTED = "[redacted]";
+
+// Any key whose name contains one of these substrings (case-insensitive) is
+// treated as sensitive regardless of its value's shape.
+const SENSITIVE_KEY_PATTERN = /secret|seed|private/i;
+
+function replacer(key: string, value: unknown): unknown {
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (SENSITIVE_KEY_PATTERN.test(key)) {
+    return REDACTED;
+  }
+  if (typeof value === "string") {
+    return redactSecrets(value);
+  }
+  return value;
+}
+
 function serialize(payload: Record<string, unknown>): string {
-  return JSON.stringify(payload, (_key, value) =>
-    typeof value === "bigint" ? value.toString() : value,
-  );
+  return JSON.stringify(payload, replacer);
 }
 
 /** Parse LOG_LEVEL. Empty or unset is `info`; anything else unknown throws. */

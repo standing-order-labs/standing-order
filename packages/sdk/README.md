@@ -208,3 +208,40 @@ deployment (0.2.0) predates `subscribe_with_approval`, `charge_many`,
 `cancel_many`, the plan-transfer functions and `get_subscription_status`, so
 they appear here once a newer version is deployed and the bindings are
 regenerated.
+
+## Read-only client
+
+`StandingOrderClient` reads plans and subscriptions as plain values. It signs
+nothing. `@standing-order/react` builds its hooks on it.
+
+```ts
+import { StandingOrderClient } from "@standing-order/sdk";
+
+const client = new StandingOrderClient({
+  rpcUrl: "https://soroban-testnet.stellar.org",
+  contractId: "C...",
+});
+
+const plan = await client.getPlan("1");
+```
+
+## Module formats
+
+`npm run build` writes ES modules to `dist/` and CommonJS to `dist/cjs/`. The
+`exports` map in `package.json` picks the right one. Check both after a build:
+
+```sh
+npm run verify:esm -w packages/sdk
+npm run verify:cjs -w packages/sdk
+```
+
+## Maintenance scripts
+
+- `npm run docs -w packages/sdk` writes an API reference to `docs/api/` with
+  [TypeDoc](https://typedoc.org/).
+- `npm run pack:release -w packages/sdk` builds and packs a release tarball. It
+  doesn't publish anything.
+- `npm run check:bindings -w packages/sdk` lists contract functions the generated
+  client doesn't match. Add `-- --strict` to fail on drift.
+
+`RpcClient` is a small JSON-RPC helper for calling Soroban RPC methods directly.

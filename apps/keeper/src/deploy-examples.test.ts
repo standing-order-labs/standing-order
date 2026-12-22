@@ -10,7 +10,11 @@ import { join } from "node:path";
 
 const keeperDir = join(import.meta.dirname, "..");
 const read = (...parts: string[]) => readFileSync(join(keeperDir, ...parts), "utf8").replace(/\r\n/g, "\n");
-const lines = (text: string) => text.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+const lines = (text: string) =>
+  text
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("#"))
+    .join("\n");
 
 const compose = read("docker-compose.example.yml");
 const cronjob = read("deploy", "cronjob.yaml");
@@ -29,7 +33,11 @@ describe("docker-compose.example.yml (#168)", () => {
     assert.match(body, /KEEPER_STATE_PATH: \/data\/keeper-state\.json/);
     assert.match(body, /- keeper-state:\/data/);
     assert.match(body, /\nvolumes:\n\s+keeper-state:/, "keeper-state is a top-level named volume");
-    assert.match(body, /condition: service_completed_successfully/, "the keeper waits for the volume to be handed to node");
+    assert.match(
+      body,
+      /condition: service_completed_successfully/,
+      "the keeper waits for the volume to be handed to node",
+    );
   });
 
   it("warns to use a testnet-only key", () => {
