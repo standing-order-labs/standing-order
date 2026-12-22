@@ -46,6 +46,8 @@ The admin surface is deliberately small: `init_admin`, `nominate_admin` and `acc
 | 14 | Subscribers pay a merchant they did not choose | A transfer cannot change token, amount or period; `get_plan` and `PlanTransferred` show the current payee; `cancel` and `cancel_many` always work, including while paused. Wallets should surface transfers to subscribers | Documented, client side |
 | 15 | Outsider transfers or blocks someone else's plan | Only the plan's merchant can nominate or withdraw; only the nominee can accept; every call is checked by host authorization | Mitigated, tested |
 | 16 | Partial batch cancel leaves a subscriber half-cancelled | `cancel_many` checks every id (owner, status, duplicates) before writing anything and is bounded to 25 ids | Mitigated, tested |
+| 17 | Issuer freezes a holder of a Stellar asset (revokes authorization) | `charge` uses `try_transfer_from`; a deauthorized subscriber or merchant makes it return `PaymentFailed` with balances, allowance, schedule and counters unchanged, so the subscription stays due. Restoring authorization lets the next `charge` succeed on the same schedule | Mitigated, tested |
+| 18 | Issuer claws back a subscriber's balance between periods | The next `charge` fails with `PaymentFailed` and leaves the schedule intact: same `next_charge`, same charge count, allowance not consumed. A top-up lets charging resume. Merchants see the failure only as a missed payment, so keepers should alert on repeated `PaymentFailed` | Mitigated, tested |
 
 ## Known limitations
 
