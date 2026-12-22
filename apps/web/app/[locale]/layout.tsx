@@ -7,6 +7,9 @@ import { isLocale, locales, type Locale } from "../../lib/i18n";
 
 const siteUrl = getSiteUrl();
 
+// Anything but a known locale is a 404, rendered by global-not-found.tsx.
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return locales.map((locale) => ({ locale }));
 }
