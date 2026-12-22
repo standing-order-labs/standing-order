@@ -7,6 +7,7 @@ export interface Config {
   keeperSecret: string;
   pollIntervalMs: number;
   maxChargesPerTick: number;
+  shutdownGraceSeconds: number;
   dryRun: boolean;
 }
 
@@ -48,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     keeperSecret,
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
+    shutdownGraceSeconds: positiveInt(env, "SHUTDOWN_GRACE_SECONDS", 30),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
   };
 }

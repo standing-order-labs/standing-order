@@ -13,10 +13,22 @@ async function main(): Promise<void> {
   const chain = new StellarChain(cfg);
 
   let stopping = false;
+  let shutdownTimer: NodeJS.Timeout | undefined;
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
+      if (stopping) {
+        logger.error("second shutdown signal received; forcing exit", { signal });
+        process.exit(1);
+      }
       logger.info("shutdown requested", { signal });
       stopping = true;
+      logger.info("shutdown grace period started", { seconds: cfg.shutdownGraceSeconds });
+      shutdownTimer = setTimeout(() => {
+        logger.error("shutdown grace period exceeded; forcing exit", {
+          seconds: cfg.shutdownGraceSeconds,
+        });
+        process.exit(1);
+      }, cfg.shutdownGraceSeconds * 1000);
     });
   }
 
@@ -36,10 +48,11 @@ async function main(): Promise<void> {
     await saveState(flags.statePath, state);
   }
 
-  do {
+  while (!stopping) {
     try {
       const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
         forceBackfill: flags.forceBackfill,
+        shouldStop: () => stopping,
       });
       await saveState(flags.statePath, state);
       logger.info("tick complete", { ...result });
@@ -50,8 +63,11 @@ async function main(): Promise<void> {
       break;
     }
     await sleep(cfg.pollIntervalMs);
-  } while (!stopping);
+  }
 
+  if (shutdownTimer !== undefined) {
+    clearTimeout(shutdownTimer);
+  }
   await saveState(flags.statePath, state).catch(() => undefined);
   logger.info("keeper stopped", { cursor: state.cursor });
 }
