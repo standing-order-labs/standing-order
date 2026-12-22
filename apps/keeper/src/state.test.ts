@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 
-import { EMPTY_STATE, loadState, saveState, type KeeperState } from "./state.js";
+import { EMPTY_STATE, STATE_VERSION, loadState, saveState, type KeeperState } from "./state.js";
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "keeper-state-"));
@@ -66,7 +66,7 @@ describe("saveState", () => {
       const state: KeeperState = { cursor: 42, lastEventId: "ev-9", candidates: ["3", "1", "2"] };
       await saveState(path, state);
       assert.deepEqual(await loadState(path), state);
-      assert.deepEqual(JSON.parse(await readFile(path, "utf8")), state);
+      assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { version: STATE_VERSION, ...state });
     });
   });
 

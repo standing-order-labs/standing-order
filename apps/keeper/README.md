@@ -35,6 +35,8 @@ npm run build -w apps/keeper && npm run start -w apps/keeper
 docker build -f apps/keeper/Dockerfile -t standing-order-keeper .
 ```
 
+**User, state volume and health check.** The container runs as the unprivileged `node` user (uid 1000), never root. Its state file is `/data/keeper-state.json` on the `/data` volume (`KEEPER_STATE_PATH`), so the cursor survives replacing the container; mount a named volume there, for example `-v standing-order-keeper-state:/data`. Without a mount, Docker creates an anonymous volume that `docker rm -v` deletes. After every tick the keeper touches a heartbeat file (`KEEPER_HEARTBEAT_PATH`, `/tmp/keeper-heartbeat` in the image), and the image's `HEALTHCHECK` (`node dist/healthcheck.js`) reports the container **unhealthy** when that file is older than three poll intervals (`3 × POLL_INTERVAL_SECONDS`), i.e. the loop is stuck. The first check runs after a 5-minute start period, which covers the first tick's bootstrap scan. `docker inspect --format '{{.State.Health.Status}}' standing-order-keeper` shows the result; outside Docker, set `KEEPER_HEARTBEAT_PATH` to get the same file for your own monitoring.
+
 The image contains no configuration and no secrets. `apps/keeper/Dockerfile.dockerignore` keeps `.env` files, keys, `node_modules` and `target/` out of the build context. Supply the [configuration](#configuration) at run time, for example from an env file that only your user can read:
 
 ```bash
@@ -167,6 +169,8 @@ State lives in a small JSON file (default `./.keeper-state.json`, override with 
 - `candidates` — active subscription ids the keeper will consider for charging.
 
 Because writes are atomic, a crash mid-tick leaves the previous state intact and the next tick re-processes the same events; `applyEvent` is idempotent.
+
+**Format version and atomic writes.** Every file the keeper writes has a `"version"` field (currently `1`). On load, an older file, including one written before the field existed, is migrated in memory and keeps its cursor; it is rewritten in the current format at the next save. A file with a version newer than this keeper understands is refused with an error that names the file and both versions, and is left untouched, so a downgraded keeper can't overwrite a newer keeper's progress. Saves write a uniquely named temporary file in the same directory, flush it to disk, then rename it over the state file (retrying briefly on Windows while another process holds the file open). If anything fails before the rename, the old file stays as it was and the temporary file is removed.
 
 ### Recovery behavior
 
