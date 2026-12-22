@@ -12,10 +12,13 @@
 | [FAQ.md](FAQ.md) | Common questions |
 | [CONTRIBUTING_GUIDE.md](CONTRIBUTING_GUIDE.md) | Contribution workflow |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |
+| [KEEPER_OPERATIONS.md](KEEPER_OPERATIONS.md) | Running a keeper: funding, keys, logs, alerts, restarts, upgrades |
 | [RELEASING.md](RELEASING.md) | Release process |
 | [VERIFYING_DEPLOYMENTS.md](VERIFYING_DEPLOYMENTS.md) | Checking a deployed contract against a release |
+| [MAINNET_READINESS.md](MAINNET_READINESS.md) | What must be true before mainnet |
 | [ROADMAP.md](ROADMAP.md) | Planned work |
 | [deployments/testnet.md](deployments/testnet.md) | Testnet contract IDs and setup |
+| [TESTNET_WALKTHROUGH.md](TESTNET_WALKTHROUGH.md) | Exercising the deployed contract step by step: plan, subscribe, charge |
 | [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md) | What reviewers check in pull requests |
 | [ISSUE_GUIDELINES.md](ISSUE_GUIDELINES.md) | How issues are written, sized and claimed |
 | [PR_SECURITY.md](PR_SECURITY.md) | Checks and settings that protect against malicious pull requests |

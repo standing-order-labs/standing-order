@@ -181,7 +181,7 @@ impl SubscriptionManager {
         }
 
         storage::extend_instance(&env);
-        let plan_id = storage::next_plan_id(&env);
+        let plan_id = storage::next_plan_id(&env)?;
         let plan = Plan {
             merchant: merchant.clone(),
             token: token.clone(),
@@ -770,7 +770,7 @@ fn create_subscription(
     }
 
     storage::extend_instance(env);
-    let sub_id = storage::next_sub_id(env);
+    let sub_id = storage::next_sub_id(env)?;
     let sub = Subscription {
         plan_id,
         subscriber: subscriber.clone(),
