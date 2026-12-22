@@ -565,6 +565,32 @@ impl SubscriptionManager {
         storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)
     }
 
+    /// Return the current charge state of a subscription.
+    ///
+    /// `Cancelled` reflects stored state. `Paused` means the contract is paused
+    /// or the plan is inactive. Otherwise, `Due` means the next charge time has
+    /// arrived; `Active` means it has not. This view does not change the stored
+    /// subscription status. Returns `SubscriptionNotFound` for an unknown id
+    /// and `PlanNotFound` if the subscription's plan is unavailable.
+    pub fn get_subscription_status(env: Env, sub_id: u64) -> Result<SubscriptionStatus, Error> {
+        let sub = storage::get_sub(&env, sub_id).ok_or(Error::SubscriptionNotFound)?;
+        if sub.status == SubscriptionStatus::Cancelled {
+            return Ok(SubscriptionStatus::Cancelled);
+        }
+        if storage::is_paused(&env) {
+            return Ok(SubscriptionStatus::Paused);
+        }
+        let plan = storage::get_plan(&env, sub.plan_id).ok_or(Error::PlanNotFound)?;
+        if !plan.active {
+            return Ok(SubscriptionStatus::Paused);
+        }
+        if env.ledger().timestamp() >= sub.next_charge {
+            Ok(SubscriptionStatus::Due)
+        } else {
+            Ok(SubscriptionStatus::Active)
+        }
+    }
+
     pub fn plan_count(env: Env) -> u64 {
         storage::plan_count(&env)
     }

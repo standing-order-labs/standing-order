@@ -27,8 +27,16 @@ pub struct Plan {
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SubscriptionStatus {
+    /// Stored status for a subscription that has not been cancelled. The
+    /// status view may report `Due` instead when its next charge time arrives.
     Active,
+    /// Stored terminal status after cancellation.
     Cancelled,
+    /// Computed by `get_subscription_status`; not stored on the subscription.
+    Due,
+    /// Computed by `get_subscription_status` while the contract or plan is
+    /// paused; not stored on the subscription.
+    Paused,
 }
 
 /// A subscriber's enrolment in a plan.
@@ -42,6 +50,8 @@ pub struct Subscription {
     /// Number of successful payments so far (including the first). Starts at
     /// `0` for a subscription that begins with a free trial.
     pub charges: u32,
+    /// Stored status; due and paused states are computed by
+    /// `get_subscription_status`.
     pub status: SubscriptionStatus,
 }
 

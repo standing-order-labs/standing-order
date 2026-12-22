@@ -1800,6 +1800,56 @@ fn a_deactivated_plan_stays_not_due_and_other_plans_are_unaffected() {
     c.client.charge(&other_sub);
 }
 
+#[test]
+fn get_subscription_status_reports_each_state() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (_, sub_id) = pausable_with_subscription(&c);
+
+    assert_eq!(
+        c.client.get_subscription_status(&sub_id),
+        SubscriptionStatus::Active
+    );
+    advance(&env, PERIOD);
+    assert_eq!(
+        c.client.get_subscription_status(&sub_id),
+        SubscriptionStatus::Due
+    );
+
+    c.client.pause();
+    assert_eq!(
+        c.client.get_subscription_status(&sub_id),
+        SubscriptionStatus::Paused
+    );
+    c.client.cancel(&sub_id);
+    assert_eq!(
+        c.client.get_subscription_status(&sub_id),
+        SubscriptionStatus::Cancelled
+    );
+    assert_eq!(
+        c.client.try_get_subscription_status(&999),
+        Err(Ok(Error::SubscriptionNotFound))
+    );
+}
+
+#[test]
+fn get_subscription_status_reports_deactivated_plan_as_paused() {
+    let env = Env::default();
+    let c = setup(&env);
+    let (plan_id, sub_id) = pausable_with_subscription(&c);
+
+    c.client.deactivate_plan(&plan_id);
+
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Active
+    );
+    assert_eq!(
+        c.client.get_subscription_status(&sub_id),
+        SubscriptionStatus::Paused
+    );
+}
+
 /// What the read-only functions return for the state built in
 /// `read_only_functions_keep_working_while_paused`.
 #[derive(Debug, PartialEq)]
@@ -1902,6 +1952,15 @@ fn read_only_functions_keep_working_while_paused() {
     assert_eq!(views(), before);
     assert!(c.client.is_due(&due_sub));
     assert!(c.client.is_due(&not_due_sub));
+}
+
+#[test]
+fn version_is_pinned_to_release() {
+    let env = Env::default();
+    let c = setup(&env);
+
+    // Update this assertion together with the release steps in docs/RELEASING.md.
+    assert_eq!(c.client.version(), 2);
 }
 
 // ------------------------------------------------------------------ ttl bump
@@ -2053,6 +2112,44 @@ fn list_subscriptions_paginates_partial_and_out_of_range_pages() {
     // Other subscriber stays isolated.
     let other_page = c.client.list_subscriptions(&other, &0, &10);
     assert_eq!(other_page.len(), 1);
+}
+
+#[test]
+fn subscription_list_keeps_order_after_cancel_and_resubscribe() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+
+    let first = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.cancel(&first);
+    let second = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.cancel(&second);
+    let third = c.client.subscribe(&c.subscriber, &plan_id);
+    let expected = vec![&env, first, second, third];
+
+    assert_eq!(
+        c.client.get_subscription(&first).status,
+        SubscriptionStatus::Cancelled
+    );
+    assert_eq!(
+        c.client.get_subscription(&second).status,
+        SubscriptionStatus::Cancelled
+    );
+    assert_eq!(
+        c.client.get_subscription(&third).status,
+        SubscriptionStatus::Active
+    );
+    assert_eq!(
+        c.client.list_subscriptions(&c.subscriber, &0, &10),
+        expected
+    );
+
+    for limit in 1..=4 {
+        let seen = walk(&env, limit, |start, limit| {
+            c.client.list_subscriptions(&c.subscriber, &start, &limit)
+        });
+        assert_eq!(seen, expected, "page size {limit}");
+    }
 }
 
 #[test]
@@ -2422,6 +2519,46 @@ fn list_limits_are_not_capped() {
 }
 
 // ---------------------------------------------------------- token allow-list
+
+#[test]
+fn allow_list_events_include_token_address_and_failed_calls_emit_nothing() {
+    let env = Env::default();
+    let c = setup(&env);
+    c.client.init_admin(&Address::generate(&env));
+    let token = c.token.address.clone();
+
+    // `manager_events` holds only the last contract call's events, so each
+    // check below is about the call just before it.
+    c.client.allow_token(&token);
+    let allowed = emitted(
+        &c,
+        &events::TokenAllowed {
+            token: token.clone(),
+        },
+    );
+    assert_eq!(manager_events(&c), vec![&env, allowed]);
+
+    assert_eq!(
+        c.client.try_allow_token(&token),
+        Err(Ok(Error::TokenAlreadyAllowed))
+    );
+    assert!(manager_events(&c).events().is_empty());
+
+    c.client.disallow_token(&token);
+    let disallowed = emitted(
+        &c,
+        &events::TokenDisallowed {
+            token: token.clone(),
+        },
+    );
+    assert_eq!(manager_events(&c), vec![&env, disallowed]);
+
+    assert_eq!(
+        c.client.try_disallow_token(&token),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert!(manager_events(&c).events().is_empty());
+}
 
 #[test]
 fn create_plan_rejects_tokens_not_on_the_allow_list() {
