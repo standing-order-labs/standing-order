@@ -55,7 +55,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 
 | Function          | Caller     | Description                                                       |
 | ----------------- | ---------- | ----------------------------------------------------------------- |
-| `init_admin` | initial admin | Set the contract admin once. |
+| `__constructor` | deployer, initial admin | Set the contract admin, once, at deployment. |
 | `nominate_admin` | current admin | Nominate a new admin in a two-step transfer. |
 | `accept_admin` | pending admin | Accept a pending admin nomination and clear the pending role. |
 | `pause` | current admin | Pause plan creation, subscriptions, and charges. |

@@ -84,4 +84,9 @@ pub enum DataKey {
     /// Account nominated to take over a plan. Removed on acceptance or
     /// cancellation.
     PendingMerchant(u64),
+    /// SHA-256 hash of a plan's off-chain terms document, set by the
+    /// merchant. `None` (key absent) until `set_plan_metadata_hash` is
+    /// called. Stored separately from `Plan` so existing plan storage and
+    /// serialization are unaffected.
+    PlanMetadataHash(u64),
 }

@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 
 import { HealthTracker, startHealthServer } from "./index.js";
 import {
@@ -14,6 +14,7 @@ import {
   type KeeperEvent,
 } from "./chain.js";
 import type { Logger } from "./logger.js";
+import { createOutcomeLogger, verifyOutcomeLog } from "./outcomes.js";
 import { backoffDelayMs, reconcile, tick, type TickResult } from "./keeper.js";
 import { applyEvent, emptyState, loadState, saveState, type KeeperState } from "./state.js";
 
@@ -28,6 +29,8 @@ function makeFakeSleep(): { sleep: (ms: number) => Promise<void>; delays: number
     },
   };
 }
+
+const KEEPER_SECRET = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
 
 function mkCfg(over: { maxChargesPerTick?: number; dryRun?: boolean } = {}) {
   return {
@@ -405,6 +408,149 @@ describe("state.applyEvent", () => {
     applyEvent(s, e);
     applyEvent(s, e);
     assert.deepEqual(s.candidates, ["1"]);
+  });
+});
+
+describe("outcome log", () => {
+  it("writes one line per failed is_due and per failed charge", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1", "2"]);
+      chain.failIsDue.add("1");
+      chain.failCharge.add("2");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1", "2"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: false,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const lines = (await readFile(path, "utf8")).trim().split("\n");
+      assert.equal(lines.length, 2);
+      const entries = lines.map((l) => JSON.parse(l));
+      assert.equal(entries[0].subscriptionId, "1");
+      assert.equal(entries[0].step, "is_due");
+      assert.equal(entries[1].subscriptionId, "2");
+      assert.equal(entries[1].step, "charge");
+      assert.equal(entries[0].signature, undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("writes nothing when OUTCOME_LOG_PATH is unset", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failIsDue.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: undefined,
+        outcomeLogSign: false,
+        keeperSecret: KEEPER_SECRET,
+      });
+      assert.equal(outcomeLog, undefined);
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      await assert.rejects(() => readFile(path, "utf8"));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("signs each line with the keeper's key when OUTCOME_LOG_SIGN is true", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failCharge.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: true,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const line = (await readFile(path, "utf8")).trim();
+      const entry = JSON.parse(line);
+      assert.equal(typeof entry.signature, "string");
+      assert.equal(typeof entry.publicKey, "string");
+
+      const result = await verifyOutcomeLog(path);
+      assert.equal(result.ok, true);
+      assert.equal(result.verifiedLines, 1);
+      assert.deepEqual(result.failures, []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("detects a tampered line offline", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failCharge.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: true,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const original = JSON.parse((await readFile(path, "utf8")).trim());
+      const tampered = { ...original, error: "a different error entirely" };
+      await rm(path);
+      await appendFile(path, JSON.stringify(tampered) + "\n", "utf8");
+
+      const result = await verifyOutcomeLog(path);
+      assert.equal(result.ok, false);
+      assert.equal(result.failures.length, 1);
+      assert.equal(result.verifiedLines, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("never includes the secret key in a written line", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failCharge.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: true,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const contents = await readFile(path, "utf8");
+      assert.ok(!contents.includes(KEEPER_SECRET));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

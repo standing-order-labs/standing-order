@@ -1,4 +1,4 @@
-use soroban_sdk::{contractevent, Address};
+use soroban_sdk::{contractevent, Address, BytesN};
 
 #[contractevent]
 pub struct PlanCreated {
@@ -91,4 +91,12 @@ pub struct PlanTransferred {
     pub plan_id: u64,
     pub from: Address,
     pub to: Address,
+}
+
+/// The plan's merchant set (or replaced) the plan's off-chain terms hash.
+#[contractevent]
+pub struct PlanMetadataHashSet {
+    #[topic]
+    pub plan_id: u64,
+    pub hash: BytesN<32>,
 }

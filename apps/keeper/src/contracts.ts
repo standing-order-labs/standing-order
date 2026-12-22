@@ -12,6 +12,7 @@ import { basename, dirname, extname, join } from "node:path";
 import type { KeeperChain } from "./chain.js";
 import { reconcile, tick, type TickConfig, type TickOptions, type TickResult } from "./keeper.js";
 import type { Logger } from "./logger.js";
+import type { OutcomeLogger } from "./outcomes.js";
 import { loadState, saveState, type KeeperState } from "./state.js";
 import { errorMessage } from "./util.js";
 
@@ -88,6 +89,8 @@ export interface ContractRunner {
   statePath: string;
   chain: KeeperChain;
   state: KeeperState;
+  /** Optional log of failed checks and charges (OUTCOME_LOG_PATH). */
+  outcomeLog?: OutcomeLogger;
   /** Per-subscription outcome hook, e.g. this contract's failure alerts. */
   onOutcome?: TickOptions["onOutcome"];
   /** Logger that tags every line with `contract`. */
@@ -160,7 +163,7 @@ export async function runPass(
       const result = await runTick(runner.chain, runner.state, cfg, runner.log, {
         ...opts,
         ...(runner.onOutcome ? { onOutcome: runner.onOutcome } : {}),
-      });
+      }, runner.outcomeLog);
       await save(runner.statePath, runner.state);
       runner.log.info("tick complete", { ...result });
       results.push({ contractId: runner.contractId, ok: true, result });

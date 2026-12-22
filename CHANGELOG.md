@@ -4,10 +4,17 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Breaking
+
+- The admin is now set by the contract's constructor, atomically at deployment, instead of a separate `init_admin` call. `init_admin` no longer exists; deployment tooling must pass `-- --admin <ADDRESS>` to `stellar contract deploy` (see `scripts/deploy.sh`). Error code 10 (`AdminAlreadyInitialized`) is retired and not reused. Closes the admin front-running window described in `docs/THREAT_MODEL.md` item 6 (`#112`).
+
 ### Added
 
 - Tests that `TokenAllowed` and `TokenDisallowed` include their token address and failed allow-list changes emit no event (`#135`).
 - `get_subscription_status(sub_id)` reports whether a subscription is active, due, cancelled or paused without changing its stored status (`#146`).
+- `set_plan_metadata_hash(plan_id, hash)` and `get_plan_metadata_hash(plan_id)` let a merchant anchor and a subscriber verify a 32-byte hash of a plan's off-chain terms document. Stored separately from `Plan`, merchant-only, allowed while paused, and emits `PlanMetadataHashSet`. Has no effect on `create_plan`, `subscribe` or `charge` (`#113`).
+- A keeper outcome log: with `OUTCOME_LOG_PATH` set, every failed `is_due` check or failed `charge` appends one append-only JSON line recording what the keeper saw. With `OUTCOME_LOG_SIGN=true`, each line is also signed with the keeper's existing key for offline verification. Disabled (no file written) unless `OUTCOME_LOG_PATH` is set (`#110`).
+- Tests pinning down `disallow_token`'s effect on existing plans and subscriptions: it blocks `create_plan` only, not `subscribe` (including new subscribers joining after the token was disallowed), `charge`, or `cancel` (`#114`).
 - `cancel_many(subscriber, sub_ids)` cancels up to `MAX_CANCEL_MANY` (25) of one subscriber's subscriptions in one transaction, all or nothing. It works while paused and emits a normal `Cancelled` event per subscription. New error `SubscriberMismatch` (22) (`#147`).
 - Two-step transfer of plan ownership: `nominate_merchant`, `cancel_merchant_nomination`, `accept_merchant` and `get_pending_merchant`, with `MerchantNominated`, `MerchantNominationCancelled` and `PlanTransferred` events and errors `NoPendingMerchant` (23) and `NomineeIsMerchant` (24). Existing subscriptions keep their terms and later charges pay the new merchant. Design in ADR 0009 (`#148`).
 - Tests and documentation for `active_subscriber_count`: it counts only active subscriptions, falls on every cancel, and reuses the subscriber-cap counter (`#150`).

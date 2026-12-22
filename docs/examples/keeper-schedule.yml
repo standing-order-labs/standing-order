@@ -1,0 +1,96 @@
+# Example: run the Standing Order keeper once (`--once`) on a GitHub Actions
+# schedule. Suitable for hobby and testnet operators; see the limits below.
+#
+# To use it, copy this file to `.github/workflows/keeper-schedule.yml` in your
+# fork of this repository, then add in Settings → Secrets and variables →
+# Actions:
+#   - repository secret   KEEPER_SECRET       (S... seed of the keeper account)
+#   - repository variable CONTRACT_ID         (C... address)
+#   - repository variable STELLAR_RPC_URL     (e.g. https://soroban-testnet.stellar.org)
+#   - repository variable NETWORK_PASSPHRASE  (e.g. Test SDF Network ; September 2015)
+#   - repository variable DRY_RUN             ("true" to only log due subscriptions)
+#
+# USE A DEDICATED TESTNET-ONLY KEY. KEEPER_SECRET pays the fee of every `charge`.
+# Anyone who can push a workflow change to the repository, or approve one from
+# a branch, can read the secret, so never store a key here that holds funds
+# or has admin rights on mainnet.
+#
+# Limits of a scheduled workflow:
+#   - Interval: the shortest schedule GitHub runs is every 5 minutes, and
+#     scheduled runs are often delayed (sometimes by much longer) or dropped
+#     when Actions is busy. Fine for monthly plans, where `charge` stays due
+#     until someone calls it; not for anything time-critical.
+#   - Inactivity: in public repositories, GitHub disables scheduled workflows
+#     after 60 days without repository activity. Re-enable it from the
+#     Actions tab.
+#   - No persistent disk: every run starts on a fresh machine. This example
+#     keeps the keeper's state file in the Actions cache between runs, which
+#     is best effort: GitHub evicts entries unused for 7 days (or when the
+#     repository's cache is full). When it is missing, the keeper does a full
+#     bootstrap scan and finds the same subscriptions again, only slower; run
+#     with `--reconcile` if that scan reaches past the RPC's event retention.
+#   - Minutes: each run uses Actions minutes (free for public repositories).
+
+name: Keeper (scheduled)
+
+on:
+  schedule:
+    # Every 15 minutes, at an off-peak minute (the top of the hour is busiest).
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch: {}
+
+# The job only reads the repository and the cache it writes itself.
+permissions:
+  contents: read
+  actions: write # save the state file to the Actions cache
+
+# Never run two keepers at once: they would race on the state file.
+concurrency:
+  group: keeper-schedule
+  cancel-in-progress: false
+
+jobs:
+  keeper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w apps/keeper
+
+      # Restore the newest saved state (cursor + candidates), if any.
+      - name: Restore keeper state
+        uses: actions/cache/restore@v4
+        with:
+          path: .keeper-state
+          key: keeper-state-${{ github.run_id }}
+          restore-keys: keeper-state-
+
+      - name: Run one keeper pass
+        working-directory: apps/keeper
+        env:
+          # Only the secret comes from `secrets`; GitHub masks it in logs, and
+          # the keeper never logs it.
+          KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}
+          CONTRACT_ID: ${{ vars.CONTRACT_ID }}
+          STELLAR_RPC_URL: ${{ vars.STELLAR_RPC_URL }}
+          NETWORK_PASSPHRASE: ${{ vars.NETWORK_PASSPHRASE }}
+          DRY_RUN: ${{ vars.DRY_RUN }}
+          KEEPER_STATE_PATH: ${{ github.workspace }}/.keeper-state/keeper-state.json
+        run: node dist/index.js --once
+
+      # Save even when the pass failed, so progress made before the failure is kept.
+      - name: Save keeper state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .keeper-state
+          key: keeper-state-${{ github.run_id }}
