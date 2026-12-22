@@ -1,6 +1,7 @@
 import { StellarChain, type KeeperChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
 import { loadConfig } from "./config.js";
+import { heartbeatPath, touchHeartbeat } from "./heartbeat.js";
 import { reconcile, tick } from "./keeper.js";
 import { logger } from "./logger.js";
 import { loadState, saveState } from "./state.js";
@@ -46,6 +47,8 @@ async function main(): Promise<void> {
     } catch (err) {
       logger.error("tick failed", { error: errorMessage(err) });
     }
+    // Liveness for the container HEALTHCHECK: the loop is still turning.
+    await touchHeartbeat(heartbeatPath()).catch((err) => logger.warn("heartbeat write failed", { error: errorMessage(err) }));
     if (flags.once || stopping) {
       break;
     }
