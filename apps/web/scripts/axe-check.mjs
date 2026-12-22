@@ -37,7 +37,11 @@ async function main() {
   let exitCode = 0;
   try {
     await waitForServer(URL);
-    await run("npx", ["@axe-core/cli", URL, "--exit"]);
+    // CI installs with --ignore-scripts, so the chromedriver package never
+    // downloads its binary. GitHub runners ship one and set CHROMEWEBDRIVER.
+    const driverDir = process.env.CHROMEWEBDRIVER;
+    const driverArgs = driverDir ? ["--chromedriver-path", `${driverDir}/chromedriver`] : [];
+    await run("npx", ["@axe-core/cli", URL, "--exit", ...driverArgs]);
   } catch (err) {
     console.error(err.message);
     exitCode = 1;
