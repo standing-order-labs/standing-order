@@ -8,7 +8,7 @@ import { StellarChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
 import { BALANCE_CHECK_INTERVAL_MS, checkBalance } from "./balance.js";
 import { ConfigError, createStartupSummary, loadConfig } from "./config.js";
-import { openContracts, reconcileAll, runPass, summarizePass } from "./contracts.js";
+import { openContracts, reconcileAll, runPass, statePathFor, summarizePass } from "./contracts.js";
 import { heartbeatPath, touchHeartbeat } from "./heartbeat.js";
 import type { TickResult } from "./keeper.js";
 import { logger, type Logger } from "./logger.js";
@@ -16,6 +16,7 @@ import { NetworkMismatchError, assertSameNetwork } from "./network.js";
 import { EXIT_CONFIG_ERROR, backoffCapTicks, exitCodeFor, jitteredDelay } from "./policy.js";
 import { saveState } from "./state.js";
 import { formatSummary } from "./summary.js";
+import { createOutcomeLogger } from "./outcomes.js";
 import { errorMessage, sleep } from "./util.js";
 
 export interface HealthSnapshot {
@@ -180,8 +181,7 @@ async function main(): Promise<number> {
   await assertSameNetwork(chain, cfg.networkPassphrase);
 
   // Fees come out of the keeper's own account; warn before it runs dry (#158).
-  const watchBalance = () =>
-    checkBalance(chain, chain.publicKey, cfg.minBalanceXlm, cfg.networkPassphrase, logger);
+  const watchBalance = () => checkBalance(chain, chain.publicKey, cfg.minBalanceXlm, cfg.networkPassphrase, logger);
   await watchBalance();
   const balanceTimer = flags.once ? undefined : setInterval(() => void watchBalance(), BALANCE_CHECK_INTERVAL_MS);
   balanceTimer?.unref();
@@ -209,6 +209,13 @@ async function main(): Promise<number> {
   }
 
   const contracts = await openContracts(cfg.contractIds, flags.statePath, cfg.perContractState, makeChain, logger);
+  if (cfg.outcomeLogPath) {
+    // Like the state file, each contract gets its own outcome log when CONTRACT_IDS is used.
+    for (const c of contracts) {
+      const outcomeLogPath = statePathFor(cfg.outcomeLogPath, c.contractId, cfg.perContractState);
+      c.outcomeLog = createOutcomeLogger({ ...cfg, outcomeLogPath });
+    }
+  }
   // Subscription ids are per contract, so each contract tracks its own failure streaks.
   const alerters: FailureAlerter[] = [];
   if (alertCfg) {
@@ -253,12 +260,16 @@ async function main(): Promise<number> {
     while (!stopping) {
       // Each contract's tick and save are isolated: one failing doesn't stop the others.
       const pass = summarizePass(
-        await runPass(contracts, { ...cfg, dryRun: effectiveDryRun }, {
-          forceBackfill: flags.forceBackfill,
-          shouldStop: () => stopping,
-          failureThreshold: cfg.failureThreshold,
-          backoffCapTicks: backoffCapTicks(cfg.pollIntervalMs),
-        }),
+        await runPass(
+          contracts,
+          { ...cfg, dryRun: effectiveDryRun },
+          {
+            forceBackfill: flags.forceBackfill,
+            shouldStop: () => stopping,
+            failureThreshold: cfg.failureThreshold,
+            backoffCapTicks: backoffCapTicks(cfg.pollIntervalMs),
+          },
+        ),
       );
       lastResult = pass.result;
       lastError = pass.error;
@@ -268,7 +279,9 @@ async function main(): Promise<number> {
         health.recordTickFailure(new Error(pass.error));
       }
       // Liveness for the container HEALTHCHECK: the loop is still turning.
-      await touchHeartbeat(heartbeatPath()).catch((err) => logger.warn("heartbeat write failed", { error: errorMessage(err) }));
+      await touchHeartbeat(heartbeatPath()).catch((err) =>
+        logger.warn("heartbeat write failed", { error: errorMessage(err) }),
+      );
       if (flags.once || stopping) {
         break;
       }

@@ -8,16 +8,20 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --import tsx lib/*.test.ts"
+    "test": "node --test --import tsx lib/*.test.ts lib/*.test.mjs",
+    "a11y": "node scripts/axe-check.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@stellar/freighter-api": "^2.0.0",
+    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.4.0",
     "next": "^16.5.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
+    "@axe-core/cli": "^4.10.2",
+    "@playwright/test": "^1.49.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

@@ -1,4 +1,4 @@
-import { StrKey } from "@stellar/stellar-sdk";
+import { BASE_FEE, StrKey } from "@stellar/stellar-sdk";
 import { contractIdsFromEnv } from "./contracts.js";
 import { parseLogLevel, type Level } from "./logger.js";
 import { MAX_JITTER_PERCENT } from "./policy.js";
@@ -24,6 +24,14 @@ export interface Config {
   maxChargesPerTick: number;
   shutdownGraceSeconds: number;
   dryRun: boolean;
+  /** Path to append one JSON line per failed is_due/charge. Unset disables logging entirely. */
+  outcomeLogPath?: string;
+  /** Sign each outcome line with KEEPER_SECRET so it can be verified offline. */
+  outcomeLogSign: boolean;
+  /** Fee in stroops for every transaction the keeper builds. */
+  feeStroops: number;
+  /** Transaction validity window, in seconds, passed to `setTimeout`. */
+  txTimeoutSeconds: number;
   /** Randomize each sleep by up to this percentage, 0-50 (#162). */
   pollJitterPercent: number;
   /** Consecutive failed charges before a subscription backs off (#163). */
@@ -49,11 +57,12 @@ export interface StartupSummary {
 }
 
 export function createStartupSummary(cfg: Config, statePath: string): StartupSummary {
-  const network = cfg.networkPassphrase === "Public Global Stellar Network ; September 2015"
-    ? "public"
-    : cfg.networkPassphrase === "Test SDF Network ; September 2015"
-      ? "testnet"
-      : "custom";
+  const network =
+    cfg.networkPassphrase === "Public Global Stellar Network ; September 2015"
+      ? "public"
+      : cfg.networkPassphrase === "Test SDF Network ; September 2015"
+        ? "testnet"
+        : "custom";
 
   return {
     network,
@@ -150,11 +159,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const rawHealthHost = env["HEALTH_HOST"]?.trim();
   const healthHost = rawHealthHost && rawHealthHost.length > 0 ? rawHealthHost : DEFAULT_HEALTH_HOST;
   const rpcMaxAttempts = positiveInt(env, "RPC_MAX_ATTEMPTS", DEFAULT_RPC_MAX_ATTEMPTS);
-  const rpcRetryBaseDelayMs = positiveInt(
-    env,
-    "RPC_RETRY_BASE_DELAY_MS",
-    DEFAULT_RPC_RETRY_BASE_DELAY_MS,
-  );
+  const rpcRetryBaseDelayMs = positiveInt(env, "RPC_RETRY_BASE_DELAY_MS", DEFAULT_RPC_RETRY_BASE_DELAY_MS);
   const maxDelayFallback = Math.max(DEFAULT_RPC_RETRY_MAX_DELAY_MS, rpcRetryBaseDelayMs);
   const rpcRetryMaxDelayMs = positiveInt(env, "RPC_RETRY_MAX_DELAY_MS", maxDelayFallback);
   if (rpcRetryMaxDelayMs < rpcRetryBaseDelayMs) {
@@ -162,6 +167,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       `RPC_RETRY_MAX_DELAY_MS (${rpcRetryMaxDelayMs}) must be >= RPC_RETRY_BASE_DELAY_MS (${rpcRetryBaseDelayMs})`,
     );
   }
+
+  const outcomeLogPath = env["OUTCOME_LOG_PATH"]?.trim();
 
   return {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
@@ -174,6 +181,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     shutdownGraceSeconds: positiveInt(env, "SHUTDOWN_GRACE_SECONDS", 30),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    outcomeLogPath: outcomeLogPath && outcomeLogPath !== "" ? outcomeLogPath : undefined,
+    outcomeLogSign: (env["OUTCOME_LOG_SIGN"] ?? "false").trim().toLowerCase() === "true",
+    feeStroops: positiveInt(env, "FEE_STROOPS", Number(BASE_FEE)),
+    txTimeoutSeconds: positiveInt(env, "TX_TIMEOUT_SECONDS", 30),
     pollJitterPercent: intInRange(env, "POLL_JITTER_PERCENT", 0, 0, MAX_JITTER_PERCENT),
     failureThreshold: positiveInt(env, "FAILURE_THRESHOLD", 3),
     minBalanceXlm: positiveNumber(env, "MIN_BALANCE_XLM", 5),

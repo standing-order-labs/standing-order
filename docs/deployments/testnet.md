@@ -9,15 +9,7 @@ Network: Stellar Testnet (`Test SDF Network ; September 2015`)
 
 ## Required Setup After Deployment
 
-> **Warning:** `init_admin` can be called only once and MUST be run immediately after deployment. If you fail to initialize the admin, anyone else can claim admin.
-
-Initialize the admin with the deployer's address:
-
-```sh
-stellar contract invoke --id <CONTRACT_ID> --source-account <DEPLOYER_IDENTITY> --network testnet -- init_admin --admin <DEPLOYER_ADDRESS>
-```
-
-If the command returns `AdminAlreadyInitialized`, setup was already completed; do not retry it.
+> **Breaking change (since `#112`):** the admin is now set by the contract's constructor, atomically at deployment. There is no `init_admin` call and no window where anyone else could claim it; `stellar contract deploy` must be given `-- --admin <ADDRESS>` (see `scripts/deploy.sh`).
 
 Allow a payment token:
 
@@ -52,4 +44,4 @@ stellar contract invoke --id <CONTRACT_ID> --source-account <DEPLOYER_IDENTITY> 
 
 ## One-command setup
 
-Instead of running the commands above by hand, run `./scripts/testnet-setup.sh <contract-id> <source-account>`. It refuses to run if an admin is already set, initializes the admin, allow-lists the native XLM asset contract (or a token passed as the third argument) and verifies the result.
+Instead of running the commands above by hand, run `./scripts/testnet-setup.sh <contract-id> <source-account>`. It verifies the constructor-set admin matches the source account, allow-lists the native XLM asset contract (or a token passed as the third argument) and verifies the result.

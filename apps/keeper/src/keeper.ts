@@ -7,10 +7,11 @@ import {
 } from "./config.js";
 import { reportDryRunCharge } from "./dry-run.js";
 import type { Logger } from "./logger.js";
+import type { OutcomeLogger } from "./outcomes.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
 import { backoffTicks } from "./policy.js";
-import { errorMessage, sleep } from "./util.js";
+import { errorMessage, isNotDueError, sleep } from "./util.js";
 
 export interface TickResult {
   checked: number;
@@ -89,16 +90,14 @@ export interface TickOptions {
 /**
  * Compute bounded exponential backoff delay for retry index `retryIndex` (0-based).
  */
-export function backoffDelayMs(
-  retryIndex: number,
-  baseDelayMs: number,
-  maxDelayMs: number,
-): number {
+export function backoffDelayMs(retryIndex: number, baseDelayMs: number, maxDelayMs: number): number {
   const delay = baseDelayMs * 2 ** retryIndex;
   return Math.min(maxDelayMs, delay);
 }
 
-function resolvePolicy(cfg: Partial<Pick<Config, "rpcMaxAttempts" | "rpcRetryBaseDelayMs" | "rpcRetryMaxDelayMs">> = {}): RetryPolicy {
+function resolvePolicy(
+  cfg: Partial<Pick<Config, "rpcMaxAttempts" | "rpcRetryBaseDelayMs" | "rpcRetryMaxDelayMs">> = {},
+): RetryPolicy {
   const baseDelayMs = cfg.rpcRetryBaseDelayMs ?? DEFAULT_RPC_RETRY_BASE_DELAY_MS;
   return {
     maxAttempts: cfg.rpcMaxAttempts ?? DEFAULT_RPC_MAX_ATTEMPTS,
@@ -150,6 +149,7 @@ export async function tick(
   cfg: TickConfig,
   log: Logger,
   opts: TickOptions = {},
+  outcomeLog?: OutcomeLogger,
 ): Promise<TickResult> {
   const startedAt = Date.now();
   const policy = resolvePolicy(cfg);
@@ -197,8 +197,15 @@ export async function tick(
       due = await withRetry("isDue", () => chain.isDue(subId), policy, log, sleepFn, { subId });
     } catch (err) {
       result.failed++;
-      log.warn("is_due check failed", { subId, error: errorMessage(err) });
+      const message = errorMessage(err);
+      log.warn("is_due check failed", { subId, error: message });
       opts.onOutcome?.(subId, { ok: false, error: err });
+      await outcomeLog?.record({
+        subscriptionId: idStr,
+        step: "is_due",
+        error: message,
+        ledger: state.cursor >= 0 ? state.cursor : undefined,
+      });
       continue;
     }
     log.debug("is_due result", { subId, due });
@@ -218,31 +225,40 @@ export async function tick(
     }
 
     try {
-      const hash = await withRetry(
-        "charge",
-        () => chain.charge(subId),
-        policy,
-        log,
-        sleepFn,
-        { subId },
-      );
+      const hash = await withRetry("charge", () => chain.charge(subId), policy, log, sleepFn, { subId });
       result.charged++;
       // A success resets the backoff (#163).
       delete state.failures[idStr];
       log.info("charged subscription", { subId, hash });
       opts.onOutcome?.(subId, { ok: true });
     } catch (err) {
+      if (isNotDueError(err)) {
+        // Another keeper (or this one, in a previous pass) already charged
+        // this subscription between our `isDue` check and this `charge`
+        // call. Expected when running more than one keeper; not a failure.
+        log.info("charge was not due (another keeper won the race)", { subId });
+        delete state.failures[idStr];
+        opts.onOutcome?.(subId, { ok: true });
+        continue;
+      }
       result.failed++;
+      const message = errorMessage(err);
       const count = (state.failures[idStr]?.count ?? 0) + 1;
       const skip = backoffTicks(count, threshold, capTicks);
       state.failures[idStr] = { count, retryAtTick: state.tick + 1 + skip };
       log.warn("charge failed", {
         subId,
-        error: errorMessage(err),
+        error: message,
         consecutiveFailures: count,
         ...(skip > 0 ? { skipTicks: skip } : {}),
       });
       opts.onOutcome?.(subId, { ok: false, error: err });
+      await outcomeLog?.record({
+        subscriptionId: idStr,
+        step: "charge",
+        error: message,
+        ledger: state.cursor >= 0 ? state.cursor : undefined,
+      });
     }
   }
 
@@ -273,13 +289,7 @@ async function ingestEvents(
   sleepFn: (ms: number) => Promise<void>,
   result: TickResult,
 ): Promise<void> {
-  const latest = await withRetry(
-    "latestLedger",
-    () => chain.latestLedger(),
-    policy,
-    log,
-    sleepFn,
-  );
+  const latest = await withRetry("latestLedger", () => chain.latestLedger(), policy, log, sleepFn);
   const backfill = opts.backfillWindow ?? DEFAULT_BACKFILL_WINDOW;
   const gap = opts.gapWindow ?? DEFAULT_GAP_WINDOW;
 
@@ -308,14 +318,10 @@ async function ingestEvents(
     return;
   }
 
-  const page = await withRetry(
-    "getEvents",
-    () => chain.getEvents(fromLedger, latest),
-    policy,
-    log,
-    sleepFn,
-    { fromLedger, toLedger: latest },
-  );
+  const page = await withRetry("getEvents", () => chain.getEvents(fromLedger, latest), policy, log, sleepFn, {
+    fromLedger,
+    toLedger: latest,
+  });
   const sorted = [...page.events].sort((a, b) => {
     if (a.ledger !== b.ledger) return a.ledger - b.ledger;
     return a.id.localeCompare(b.id);
@@ -350,13 +356,7 @@ export async function reconcile(
 ): Promise<number> {
   const policy = resolvePolicy(cfg);
   const sleepFn = opts.sleep ?? sleep;
-  const count = await withRetry(
-    "subscriptionCount",
-    () => chain.subscriptionCount(),
-    policy,
-    log,
-    sleepFn,
-  );
+  const count = await withRetry("subscriptionCount", () => chain.subscriptionCount(), policy, log, sleepFn);
   const recovered: string[] = [];
   for (let id = 1n; id <= count; id++) {
     // We can't know active vs cancelled without a view call; keep any id

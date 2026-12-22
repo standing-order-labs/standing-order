@@ -1,0 +1,88 @@
+# Docker Compose example for the Standing Order keeper.
+#
+# Copy this file next to your env file (or use it in place), then:
+#
+#   cp docker-compose.example.yml docker-compose.yml
+#   docker compose run --rm keeper --once --dry-run   # one pass, sends nothing
+#   docker compose up -d                              # long-running keeper
+#   docker compose logs -f keeper
+#
+# USE A TESTNET-ONLY KEY. KEEPER_SECRET pays the fee of every `charge`
+# transaction. Give the keeper its own account, funded with only what fees
+# need, and never reuse a key that holds funds or has admin rights on mainnet.
+
+name: standing-order-keeper
+
+services:
+  # One-shot helper: a fresh named volume is owned by root, but the keeper
+  # runs as the unprivileged `node` user (uid 1000). This hands /data to that
+  # user and exits; the keeper starts only after it succeeds.
+  state-init:
+    build: &keeper-build
+      # Built from the repository root, because the npm workspace lockfile
+      # lives there (same as `docker build -f apps/keeper/Dockerfile .`).
+      context: ../..
+      dockerfile: apps/keeper/Dockerfile
+    image: standing-order-keeper
+    user: "0:0"
+    entrypoint: ["chown", "1000:1000", "/data"]
+    volumes:
+      - keeper-state:/data
+    restart: "no"
+    network_mode: none
+
+  keeper:
+    build: *keeper-build
+    image: standing-order-keeper
+    depends_on:
+      state-init:
+        condition: service_completed_successfully
+
+    # STELLAR_RPC_URL, NETWORK_PASSPHRASE, CONTRACT_ID, KEEPER_SECRET and the
+    # optional POLL_INTERVAL_SECONDS / MAX_CHARGES_PER_TICK / DRY_RUN, one
+    # KEY=value per line (see the Configuration table in README.md). This is
+    # the same `.env` the npm scripts read; it is git-ignored and kept out of
+    # the image by Dockerfile.dockerignore. Make it readable only by you:
+    #   chmod 600 .env
+    # The secret reaches the container's environment only, never the image,
+    # the command line or the logs.
+    env_file:
+      - .env
+
+    environment:
+      # Keep the cursor and candidate set on the named volume below, so they
+      # survive `docker compose down`, image upgrades and container rebuilds.
+      KEEPER_STATE_PATH: /data/keeper-state.json
+
+    volumes:
+      # Named volume, not a bind mount: Docker manages it, and it is removed
+      # only by `docker compose down --volumes` (which resets the keeper to a
+      # first run, see "Recovery behavior" in README.md).
+      - keeper-state:/data
+
+    # Long-running mode polls every POLL_INTERVAL_SECONDS. Restart after a
+    # crash or a host reboot, but not after `docker compose stop`.
+    restart: unless-stopped
+
+    # On SIGTERM the keeper finishes the current pass before exiting; give it
+    # time instead of Docker's default 10 seconds.
+    stop_grace_period: 60s
+
+    # The keeper needs no privileges and writes only to /data (and /tmp).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    # Keep JSON logs from filling the disk.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  keeper-state:

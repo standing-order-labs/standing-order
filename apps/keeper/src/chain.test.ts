@@ -45,12 +45,24 @@ describe("StellarChain.charge", () => {
 
     const hash = await chain.charge(7n);
 
-    assert.deepEqual(fake.calls, ["getAccount", "simulateTransaction", "sendTransaction", "getTransaction", "getTransaction"]);
+    assert.deepEqual(fake.calls, [
+      "getAccount",
+      "simulateTransaction",
+      "sendTransaction",
+      "getTransaction",
+      "getTransaction",
+    ]);
     const sent = fake.sent[0]!;
     assert.equal(hash, Buffer.from(sent.hash()).toString("hex"));
     assert.equal(sent.signatures.length, 1);
-    assert.ok(keeper.verify(Buffer.from(sent.hash()), Buffer.from(sent.signatures[0]!.signature.value)), "signed by the keeper");
-    assert.ok(Number(sent.fee) >= 5000, `the simulated resource fee was assembled into the transaction (fee ${sent.fee}, before ${fake.simulated[0]!.fee})`);
+    assert.ok(
+      keeper.verify(Buffer.from(sent.hash()), Buffer.from(sent.signatures[0]!.signature.value)),
+      "signed by the keeper",
+    );
+    assert.ok(
+      Number(sent.fee) >= 5000,
+      `the simulated resource fee was assembled into the transaction (fee ${sent.fee}, before ${fake.simulated[0]!.fee})`,
+    );
     assert.equal(waits(), 1, "waited once between the two polls");
   });
 
@@ -88,7 +100,9 @@ describe("StellarChain.charge", () => {
 
   it("simulation error: throws with the contract error name, and signs and sends nothing", async () => {
     const { fake, chain } = setup();
-    fake.simulateResponses.push(simError("HostError: Error(Contract, #8)\n\nEvent log (newest first):\n   0: [Diagnostic Event] ..."));
+    fake.simulateResponses.push(
+      simError("HostError: Error(Contract, #8)\n\nEvent log (newest first):\n   0: [Diagnostic Event] ..."),
+    );
     await assert.rejects(chain.charge(7n), (err: Error) => {
       assert.equal(err.message, "simulation of charge failed: HostError: Error(Contract, #8) (PaymentFailed)");
       return true;
@@ -110,7 +124,10 @@ describe("StellarChain.isDue", () => {
   it("simulation error: throws with the first line and the contract error name", async () => {
     const { fake, chain } = setup();
     fake.simulateResponses.push(simError("HostError: Error(Contract, #5)\n\nEvent log (newest first): ..."));
-    await assert.rejects(chain.isDue(99n), /^PermanentRpcError: simulation of is_due failed: HostError: Error\(Contract, #5\) \(SubscriptionNotFound\)$/);
+    await assert.rejects(
+      chain.isDue(99n),
+      /^PermanentRpcError: simulation of is_due failed: HostError: Error\(Contract, #5\) \(SubscriptionNotFound\)$/,
+    );
   });
 
   it("simulation error without a contract code: keeps the message", async () => {

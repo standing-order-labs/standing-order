@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 
 import { HealthTracker, startHealthServer } from "./index.js";
 import {
@@ -14,6 +14,7 @@ import {
   type KeeperEvent,
 } from "./chain.js";
 import type { Logger } from "./logger.js";
+import { createOutcomeLogger, verifyOutcomeLog } from "./outcomes.js";
 import { backoffDelayMs, reconcile, tick, type TickResult } from "./keeper.js";
 import { applyEvent, emptyState, loadState, saveState, type KeeperState } from "./state.js";
 
@@ -29,6 +30,8 @@ function makeFakeSleep(): { sleep: (ms: number) => Promise<void>; delays: number
   };
 }
 
+const KEEPER_SECRET = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
+
 function mkCfg(over: { maxChargesPerTick?: number; dryRun?: boolean } = {}) {
   return {
     maxChargesPerTick: over.maxChargesPerTick ?? 100,
@@ -43,6 +46,7 @@ class FakeChain implements KeeperChain {
   due = new Set<string>();
   failIsDue = new Set<string>();
   failCharge = new Set<string>();
+  failChargeWithNotDue = new Set<string>();
   isDueCalls: string[] = [];
   chargeCalls: string[] = [];
   charged: string[] = [];
@@ -72,6 +76,14 @@ class FakeChain implements KeeperChain {
   async charge(subId: bigint): Promise<string> {
     const id = subId.toString();
     this.chargeCalls.push(id);
+    if (this.failChargeWithNotDue.has(id)) {
+      // Shape of the thrown error when the contract reverts with
+      // `Error::NotDue` (code 7), as surfaced by `prepareTransaction`'s
+      // simulation failure.
+      throw new Error(
+        `Transaction simulation failed: "HostError: Error(Contract, #7)\n\nEvent log (newest first):\n   0: [Diagnostic Event] ..."`,
+      );
+    }
     if (this.failCharge.has(id)) {
       throw new Error(`charge failed for ${id}`);
     }
@@ -80,13 +92,7 @@ class FakeChain implements KeeperChain {
   }
 }
 
-function ev(
-  id: string,
-  ledger: number,
-  name: KeeperEvent["name"],
-  subId?: bigint,
-  planId?: bigint,
-): KeeperEvent {
+function ev(id: string, ledger: number, name: KeeperEvent["name"], subId?: bigint, planId?: bigint): KeeperEvent {
   return { id, ledger, name, subId, planId, topics: [name] };
 }
 
@@ -119,11 +125,7 @@ describe("keeper event ingestion", () => {
   it("removes candidates on cancel", async () => {
     const chain = new FakeChain();
     chain.latest = 100;
-    chain.events = [
-      ev("a", 90, "subscribed", 1n, 1n),
-      ev("b", 91, "subscribed", 2n, 1n),
-      ev("c", 92, "cancelled", 1n),
-    ];
+    chain.events = [ev("a", 90, "subscribed", 1n, 1n), ev("b", 91, "subscribed", 2n, 1n), ev("c", 92, "cancelled", 1n)];
     chain.due.add("1");
     chain.due.add("2");
     const state: KeeperState = emptyState();
@@ -247,6 +249,61 @@ describe("keeper tick charging", () => {
     assert.deepEqual(chain.charged, ["1", "4", "5"]);
   });
 
+  it("does not count a NotDue charge revert as a failure", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due = new Set(["1", "2"]);
+    // Simulates another keeper having already charged subscription "1"
+    // between this keeper's `isDue` check and its `charge` call.
+    chain.failChargeWithNotDue.add("1");
+    const state: KeeperState = {
+      ...emptyState(),
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2"],
+    };
+
+    const result = await tick(chain, state, mkCfg(), silent);
+
+    assert.deepEqual(result, {
+      checked: 2,
+      due: 2,
+      charged: 1,
+      failed: 0,
+      skipped: 0,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.chargeCalls, ["1", "2"]);
+    assert.deepEqual(chain.charged, ["2"]);
+  });
+
+  it("still counts a non-NotDue charge revert as a failure", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due = new Set(["1"]);
+    chain.failCharge.add("1");
+    const state: KeeperState = {
+      ...emptyState(),
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1"],
+    };
+
+    const result = await tick(chain, state, mkCfg(), silent);
+
+    assert.deepEqual(result, {
+      checked: 1,
+      due: 1,
+      charged: 0,
+      failed: 1,
+      skipped: 0,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.charged, []);
+  });
+
   it("finishes an in-flight charge and does not start another after shutdown", async () => {
     const chain = new FakeChain();
     chain.latest = 100;
@@ -344,6 +401,149 @@ describe("state.applyEvent", () => {
   });
 });
 
+describe("outcome log", () => {
+  it("writes one line per failed is_due and per failed charge", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1", "2"]);
+      chain.failIsDue.add("1");
+      chain.failCharge.add("2");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1", "2"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: false,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const lines = (await readFile(path, "utf8")).trim().split("\n");
+      assert.equal(lines.length, 2);
+      const entries = lines.map((l) => JSON.parse(l));
+      assert.equal(entries[0].subscriptionId, "1");
+      assert.equal(entries[0].step, "is_due");
+      assert.equal(entries[1].subscriptionId, "2");
+      assert.equal(entries[1].step, "charge");
+      assert.equal(entries[0].signature, undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("writes nothing when OUTCOME_LOG_PATH is unset", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failIsDue.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: undefined,
+        outcomeLogSign: false,
+        keeperSecret: KEEPER_SECRET,
+      });
+      assert.equal(outcomeLog, undefined);
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      await assert.rejects(() => readFile(path, "utf8"));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("signs each line with the keeper's key when OUTCOME_LOG_SIGN is true", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failCharge.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: true,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const line = (await readFile(path, "utf8")).trim();
+      const entry = JSON.parse(line);
+      assert.equal(typeof entry.signature, "string");
+      assert.equal(typeof entry.publicKey, "string");
+
+      const result = await verifyOutcomeLog(path);
+      assert.equal(result.ok, true);
+      assert.equal(result.verifiedLines, 1);
+      assert.deepEqual(result.failures, []);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("detects a tampered line offline", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failCharge.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: true,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const original = JSON.parse((await readFile(path, "utf8")).trim());
+      const tampered = { ...original, error: "a different error entirely" };
+      await rm(path);
+      await appendFile(path, JSON.stringify(tampered) + "\n", "utf8");
+
+      const result = await verifyOutcomeLog(path);
+      assert.equal(result.ok, false);
+      assert.equal(result.failures.length, 1);
+      assert.equal(result.verifiedLines, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("never includes the secret key in a written line", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "keeper-outcome-"));
+    const path = join(dir, "outcomes.log");
+    try {
+      const chain = new FakeChain();
+      chain.latest = 100;
+      chain.due = new Set(["1"]);
+      chain.failCharge.add("1");
+      const state: KeeperState = { ...emptyState(), cursor: 100, lastEventId: null, candidates: ["1"] };
+      const outcomeLog = createOutcomeLogger({
+        outcomeLogPath: path,
+        outcomeLogSign: true,
+        keeperSecret: KEEPER_SECRET,
+      });
+
+      await tick(chain, state, mkCfg(), silent, {}, outcomeLog);
+
+      const contents = await readFile(path, "utf8");
+      assert.ok(!contents.includes(KEEPER_SECRET));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("backing off from failing subscriptions (#163)", () => {
   function setup() {
     const chain = new FakeChain();
@@ -371,7 +571,10 @@ describe("backing off from failing subscriptions (#163)", () => {
     const attemptedAt = attemptsOn1.flatMap((n, i) => (n > 0 ? [i + 1] : []));
     assert.deepEqual(attemptedAt, [1, 2, 3, 5, 8, 13, 18, 23]);
     assert.equal(state.failures["1"]?.count, 8);
-    assert.ok(skippedPerTick.some((n) => n === 1), "skips are counted in the tick result");
+    assert.ok(
+      skippedPerTick.some((n) => n === 1),
+      "skips are counted in the tick result",
+    );
     // Subscription 2 is unaffected and charged every tick.
     assert.equal(chain.charged.filter((id) => id === "2").length, 24);
     assert.equal(state.failures["2"], undefined);
@@ -482,7 +685,10 @@ describe("debug logging of is_due (#161)", () => {
     await tick(chain, state, mkCfg({ dryRun: true }), log);
     assert.deepEqual(
       debug.map((f) => [String(f["subId"]), f["due"]]),
-      [["1", false], ["2", true]],
+      [
+        ["1", false],
+        ["2", true],
+      ],
     );
   });
 });
@@ -565,12 +771,7 @@ describe("GET /healthz endpoint", () => {
       const healthyRes = await fetch(healthServer.url);
       assert.equal(healthyRes.status, 200);
       const healthyBody = (await healthyRes.json()) as Record<string, unknown>;
-      assert.deepEqual(Object.keys(healthyBody).sort(), [
-        "lastTick",
-        "lastTickAt",
-        "startedAt",
-        "status",
-      ]);
+      assert.deepEqual(Object.keys(healthyBody).sort(), ["lastTick", "lastTickAt", "startedAt", "status"]);
       assert.equal(healthyBody.status, "ok");
       assert.equal(typeof healthyBody.lastTickAt, "string");
       assert.deepEqual(healthyBody.lastTick, tickResult);
@@ -795,8 +996,14 @@ describe("keeper RPC retry & backoff", () => {
     assert.deepEqual(attemptsBySub.get("2"), { isDue: 1, charge: 5 });
     assert.deepEqual(attemptsBySub.get("3"), { isDue: 1, charge: 1 });
     assert.deepEqual(delays, [
-      100, 200, 250, 250, // sub 1 isDue exhausted
-      100, 200, 250, 250, // sub 2 charge exhausted
+      100,
+      200,
+      250,
+      250, // sub 1 isDue exhausted
+      100,
+      200,
+      250,
+      250, // sub 2 charge exhausted
     ]);
   });
 

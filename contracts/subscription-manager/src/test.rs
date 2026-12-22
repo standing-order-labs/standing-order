@@ -3,7 +3,7 @@
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    vec, Address, Env, Event, IntoVal, Val, Vec,
+    vec, Address, BytesN, Env, Event, IntoVal, Val, Vec,
 };
 
 use crate::{
@@ -25,15 +25,27 @@ struct Ctx<'a> {
     contract_id: Address,
     merchant: Address,
     subscriber: Address,
+    /// The contract's admin, set by the constructor at registration.
+    admin: Address,
 }
 
+/// Registers the contract with a freshly generated admin. Most tests don't
+/// care which address the admin is, only that admin-gated calls work.
 fn setup(env: &Env) -> Ctx<'_> {
+    setup_with_admin(env, &Address::generate(env))
+}
+
+/// Registers the contract with `admin` passed to its constructor, for tests
+/// that need to assert against a specific admin address later.
+fn setup_with_admin<'a>(env: &'a Env, admin: &Address) -> Ctx<'a> {
     env.mock_all_auths();
     env.ledger().set_timestamp(START);
 
-    let admin = Address::generate(env);
-    let token_addr = env.register_stellar_asset_contract_v2(admin).address();
-    let contract_id = env.register(SubscriptionManager, ());
+    let token_sac_admin = Address::generate(env);
+    let token_addr = env
+        .register_stellar_asset_contract_v2(token_sac_admin)
+        .address();
+    let contract_id = env.register(SubscriptionManager, (admin.clone(),));
 
     let token = TokenClient::new(env, &token_addr);
     let token_admin = StellarAssetClient::new(env, &token_addr);
@@ -52,6 +64,7 @@ fn setup(env: &Env) -> Ctx<'_> {
         contract_id,
         merchant,
         subscriber,
+        admin: admin.clone(),
     }
 }
 
@@ -74,12 +87,10 @@ fn manager_events(c: &Ctx) -> soroban_sdk::testutils::ContractEvents {
     c.env.events().all().filter_by_contract(&c.contract_id)
 }
 
-/// Puts the test token on the allow-list, first initializing an admin if the
-/// test has not set one.
+/// Puts the test token on the allow-list. The admin always exists (it is
+/// set by the constructor at registration), so this only needs to allow the
+/// token.
 fn allow_test_token(c: &Ctx) {
-    if c.client.get_admin().is_none() {
-        c.client.init_admin(&Address::generate(c.env));
-    }
     if !c.client.is_token_allowed(&c.token.address) {
         c.client.allow_token(&c.token.address);
     }
@@ -287,6 +298,47 @@ fn get_plan_unknown_id_fails() {
     assert_eq!(c.client.try_get_plan(&42), Err(Ok(Error::PlanNotFound)));
 }
 
+/// #128: every read function that takes an id answers unknown ids, at both
+/// ends of the `u64` range, with the documented result. Extends
+/// `get_plan_unknown_id_fails` (id 42) and `charge_unknown_subscription_fails`
+/// (which checks `is_due(99)`).
+#[test]
+fn read_functions_return_documented_results_for_unknown_ids() {
+    let env = Env::default();
+    let c = setup(&env);
+    // One real plan and subscription, so "unknown" means a gap, not an empty
+    // contract: ids 1 exist, 0 and u64::MAX do not.
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!((plan_id, sub_id), (1, 1));
+
+    for id in [0, u64::MAX] {
+        assert_eq!(c.client.try_get_plan(&id), Err(Ok(Error::PlanNotFound)));
+        assert_eq!(
+            c.client.try_get_subscription(&id),
+            Err(Ok(Error::SubscriptionNotFound))
+        );
+        assert_eq!(
+            c.client.try_get_subscription_status(&id),
+            Err(Ok(Error::SubscriptionNotFound))
+        );
+        assert!(!c.client.is_due(&id));
+        assert_eq!(c.client.active_subscriber_count(&id), 0);
+        assert_eq!(c.client.get_pending_merchant(&id), None);
+    }
+
+    // The codes clients see on the wire are the ones in errors.rs.
+    assert_eq!(Error::PlanNotFound as u32, 3);
+    assert_eq!(Error::SubscriptionNotFound as u32, 5);
+
+    // is_due is also false for an unknown id once the real subscription is
+    // due, so the answer does not depend on the ledger time.
+    advance(c.env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    assert!(!c.client.is_due(&0));
+    assert!(!c.client.is_due(&u64::MAX));
+}
+
 #[test]
 fn deactivate_plan_marks_inactive_and_blocks_new_subscribers() {
     let env = Env::default();
@@ -388,6 +440,77 @@ fn subscribe_allows_the_same_subscriber_on_different_plans() {
     assert_ne!(first_sub, second_sub);
     assert_eq!(c.client.active_subscriber_count(&first_plan), 1);
     assert_eq!(c.client.active_subscriber_count(&second_plan), 1);
+}
+
+#[test]
+fn subscribe_rejects_merchant_subscribing_to_own_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+    c.token
+        .approve(&c.merchant, &c.contract_id, &PRICE, &APPROVE_UNTIL);
+
+    assert_eq!(
+        c.client.try_subscribe(&c.merchant, &plan_id),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert!(manager_events(&c).events().is_empty());
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+    assert!(c.client.list_subscriptions(&c.merchant, &0, &10).is_empty());
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.token.allowance(&c.merchant, &c.contract_id), PRICE);
+
+    // Free trials are rejected for the plan's merchant too.
+    let trial_plan = new_trial_plan(&c);
+    assert_eq!(
+        c.client.try_subscribe(&c.merchant, &trial_plan),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert!(manager_events(&c).events().is_empty());
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.client.active_subscriber_count(&trial_plan), 0);
+}
+
+#[test]
+fn subscribe_with_approval_rejects_merchant_before_approving_or_writing_state() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+
+    assert_eq!(
+        c.client
+            .try_subscribe_with_approval(&c.merchant, &plan_id, &PRICE, &APPROVE_UNTIL),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert!(manager_events(&c).events().is_empty());
+    assert_eq!(c.token.allowance(&c.merchant, &c.contract_id), 0);
+    assert_eq!(c.token.balance(&c.merchant), PRICE * 2);
+    assert_eq!(c.client.subscription_count(), 0);
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+}
+
+#[test]
+fn subscribe_allows_a_merchant_to_subscribe_to_another_merchants_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let other_merchant = Address::generate(&env);
+    let other_plan = c
+        .client
+        .create_plan(&other_merchant, &c.token.address, &PRICE, &PERIOD);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+
+    let sub_id = c
+        .client
+        .subscribe_with_approval(&c.merchant, &other_plan, &PRICE, &APPROVE_UNTIL);
+
+    assert_eq!(c.client.get_subscription(&sub_id).subscriber, c.merchant);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    assert_eq!(c.token.balance(&other_merchant), PRICE);
+    assert_eq!(c.client.active_subscriber_count(&other_plan), 1);
 }
 
 #[test]
@@ -1418,6 +1541,7 @@ fn new_error_codes_are_stable() {
     assert_eq!(Error::NoPendingMerchant as u32, 23);
     assert_eq!(Error::NomineeIsMerchant as u32, 24);
     assert_eq!(Error::IdExhausted as u32, 25);
+    assert_eq!(Error::SelfSubscription as u32, 26);
 }
 
 // ------------------------------------------------------------ subscriber cap
@@ -1661,55 +1785,156 @@ fn cancel_requires_subscriber_authorization() {
     assert_eq!(auths.first().map(|auth| &auth.0), Some(&c.subscriber));
 }
 
-// ------------------------------------------------------------ admin & pause
+// ------------------------------------------------- cancel authorization (#127)
 
+/// #127: `cancel` without the subscriber's signature fails, whether nobody
+/// signed or someone else (here the merchant) did, and the subscription stays
+/// active and chargeable. `cancel_requires_subscriber_authorization` only
+/// checked the recorded auth on the success path.
 #[test]
-fn init_admin_sets_admin_and_rejects_reinitialization() {
+fn cancel_without_the_subscribers_authorization_fails_and_keeps_it_active() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
-    let other = Address::generate(c.env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
 
-    assert_eq!(c.client.get_admin(), None);
-    assert_eq!(c.client.get_pending_admin(), None);
-    assert!(!c.client.is_paused());
-
-    c.client.init_admin(&admin);
-    let auths = env.auths();
-    assert_eq!(auths.len(), 1);
-    assert_eq!(auths.first().map(|auth| &auth.0), Some(&admin));
-    assert_eq!(c.client.get_admin(), Some(admin));
-
+    // No authorization at all.
+    env.set_auths(&[]);
+    assert!(c.client.try_cancel(&sub_id).is_err());
     assert_eq!(
-        c.client.try_init_admin(&other),
-        Err(Ok(Error::AdminAlreadyInitialized))
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Active
+    );
+
+    // Signed by the wrong party: the merchant, then an outsider.
+    let outsider = Address::generate(&env);
+    for signer in [&c.merchant, &outsider] {
+        sign_as(&c, signer, "cancel", (sub_id,).into_val(&env));
+        assert!(c.client.try_cancel(&sub_id).is_err());
+        assert_eq!(
+            c.client.get_subscription(&sub_id).status,
+            SubscriptionStatus::Active
+        );
+        assert_eq!(c.client.active_subscriber_count(&plan_id), 1);
+    }
+
+    // Still charged normally afterwards.
+    env.mock_all_auths();
+    advance(c.env, PERIOD);
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+
+    // The subscriber's own signature succeeds.
+    sign_as(&c, &c.subscriber, "cancel", (sub_id,).into_val(&env));
+    c.client.cancel(&sub_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Cancelled
     );
 }
 
+/// #127: a merchant deactivating the plan must not trap subscribers: they can
+/// still cancel, and the cancelled subscription can never be charged, even if
+/// the plan's state no longer matters.
 #[test]
-fn admin_operations_fail_when_uninitialized() {
+fn subscriber_can_cancel_after_the_plan_is_deactivated_and_is_never_charged_again() {
     let env = Env::default();
     let c = setup(&env);
-    let candidate = Address::generate(c.env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let balance_after_subscribe = c.token.balance(&c.subscriber);
 
+    c.client.deactivate_plan(&plan_id);
+    assert!(!c.client.get_plan(&plan_id).active);
+
+    sign_as(&c, &c.subscriber, "cancel", (sub_id,).into_val(&env));
+    c.client.cancel(&sub_id);
     assert_eq!(
-        c.client.try_nominate_admin(&candidate),
-        Err(Ok(Error::AdminNotInitialized))
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Cancelled
     );
-    assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
-    assert_eq!(c.client.try_pause(), Err(Ok(Error::AdminNotInitialized)));
-    assert_eq!(c.client.try_unpause(), Err(Ok(Error::AdminNotInitialized)));
+    assert_eq!(c.client.active_subscriber_count(&plan_id), 0);
+
+    env.mock_all_auths();
+    for _ in 0..3 {
+        advance(c.env, PERIOD);
+        assert!(!c.client.is_due(&sub_id));
+        // Cancelled is checked before the plan, so the error names the
+        // subscription, not the inactive plan.
+        assert_eq!(
+            c.client.try_charge(&sub_id),
+            Err(Ok(Error::SubscriptionNotActive))
+        );
+        let results = c.client.charge_many(&vec![&env, sub_id]);
+        assert_eq!(
+            results.get(0).unwrap().error,
+            Some(Error::SubscriptionNotActive as u32)
+        );
+    }
+    assert_eq!(c.token.balance(&c.subscriber), balance_after_subscribe);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 1);
+}
+
+/// #127: a cancelled subscription stays uncharged on an active plan too, and
+/// cancelling again reports `SubscriptionNotActive` without changing it.
+#[test]
+fn a_cancelled_subscription_on_an_active_plan_cannot_be_charged() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    c.client.cancel(&sub_id);
+
+    advance(c.env, PERIOD * 2);
+    assert!(c.client.get_plan(&plan_id).active);
+    assert_eq!(
+        c.client.try_charge(&sub_id),
+        Err(Ok(Error::SubscriptionNotActive))
+    );
+    assert_eq!(
+        c.client.try_cancel(&sub_id),
+        Err(Ok(Error::SubscriptionNotActive))
+    );
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 1);
+}
+
+// ------------------------------------------------------------ admin & pause
+
+#[test]
+fn setup_registers_the_admin_passed_to_the_constructor() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(c.client.get_admin(), Some(c.admin.clone()));
+}
+
+#[test]
+fn constructor_sets_admin_and_admin_functions_work_afterwards() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
+
+    // The admin is already set from registration: there is no separate
+    // initialization call and no window where it is unset.
+    assert_eq!(c.client.get_admin(), Some(admin.clone()));
+    assert_eq!(c.client.get_pending_admin(), None);
+    assert!(!c.client.is_paused());
+
+    // Admin-gated functions work immediately, authorized by that same
+    // address, with no extra setup call.
+    c.client.pause();
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, admin);
+    assert!(c.client.is_paused());
 }
 
 #[test]
 fn admin_two_step_transfer_transitions_and_authorization() {
     let env = Env::default();
-    let c = setup(&env);
-    let admin = Address::generate(c.env);
+    let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let wrong_candidate = Address::generate(c.env);
     let next_admin = Address::generate(c.env);
-
-    c.client.init_admin(&admin);
 
     // Nominate a wrong address, then overwrite nomination before acceptance.
     c.client.nominate_admin(&wrong_candidate);
@@ -1743,10 +1968,8 @@ fn admin_two_step_transfer_transitions_and_authorization() {
 fn admin_methods_reject_missing_authorization() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
     let next_admin = Address::generate(c.env);
 
-    c.client.init_admin(&admin);
     c.client.nominate_admin(&next_admin);
 
     env.set_auths(&[]);
@@ -1765,8 +1988,6 @@ fn admin_methods_reject_missing_authorization() {
 fn pause_and_unpause_transitions_and_errors() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
-    c.client.init_admin(&admin);
 
     assert_eq!(c.client.try_unpause(), Err(Ok(Error::NotPaused)));
 
@@ -1783,8 +2004,6 @@ fn pause_and_unpause_transitions_and_errors() {
 fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(c.env);
-    c.client.init_admin(&admin);
 
     let plan_id = new_plan(&c);
     let sub1 = c.client.subscribe(&c.subscriber, &plan_id);
@@ -1833,9 +2052,9 @@ fn paused_contract_blocks_plan_subscribe_charge_but_allows_cancel() {
 
 // ------------------------------------------------------ is_due and state
 
-/// A contract with an admin, so tests can pause it, and one subscription.
+/// A contract (its admin is already set by the constructor) with one
+/// subscription, so tests can pause it.
 fn pausable_with_subscription(c: &Ctx) -> (u64, u64) {
-    c.client.init_admin(&Address::generate(c.env));
     let plan_id = new_plan(c);
     let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
     (plan_id, sub_id)
@@ -2177,6 +2396,156 @@ fn bump_subscription_missing_plan_fails() {
         c.client.try_bump_subscription(&sub_id),
         Err(Ok(Error::PlanNotFound))
     );
+}
+
+/// Advancing past the TTL window a subscription and its plan were *originally*
+/// written with does not make them unreadable, as long as `bump_subscription`
+/// renewed them first.
+#[test]
+fn bump_subscription_keeps_entries_readable_past_their_original_ttl_window() {
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let plan_before = c.client.get_plan(&plan_id);
+    let sub_before = c.client.get_subscription(&sub_id);
+
+    let day_in_ledgers: u32 = 17_280;
+
+    // Advance 16 days (remaining TTL now below the 15-day renewal threshold)
+    // and bump before either entry would otherwise expire.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    c.client.bump_subscription(&sub_id);
+
+    // Advance another 20 days: 36 days have now passed since both entries
+    // were written with a 30-day TTL, so without the bump both would be long
+    // past their original expiry. Because `bump_subscription` reset the TTL,
+    // they are still readable and unchanged.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 20 * day_in_ledgers);
+
+    assert_eq!(c.client.get_plan(&plan_id), plan_before);
+    assert_eq!(c.client.get_subscription(&sub_id), sub_before);
+}
+
+/// A subscription and plan that are written once and never read, written or
+/// bumped again are archived once the ledger sequence passes their TTL, not
+/// lost: since protocol 23 an archived persistent entry is restored
+/// automatically when an invocation next reads it (the caller pays for the
+/// restore), and it comes back unchanged.
+#[test]
+fn entry_past_its_ttl_is_restored_unchanged_on_the_next_read() {
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let plan_before = c.client.get_plan(&plan_id);
+    let sub_before = c.client.get_subscription(&sub_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    // The initial write set a 30-day TTL. Advance 35 days with nothing in
+    // between to renew it, well past that window.
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 35 * day_in_ledgers);
+
+    assert_eq!(c.client.get_plan(&plan_id), plan_before);
+    assert_eq!(c.client.get_subscription(&sub_id), sub_before);
+}
+
+/// `charge` extends the TTL of both the subscription it updates and the plan
+/// it reads, since it calls `get_plan` (a TTL-extending read) and rewrites
+/// the subscription via `set_sub`.
+#[test]
+fn charge_extends_subscription_and_plan_ttl() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    // `setup`'s allowance expires at ledger 100_000, well before the TTL
+    // advances below exercise; re-approve with a distant expiry so `charge`'s
+    // `transfer_from` keeps working after the ledger sequence jump.
+    c.token
+        .approve(&c.subscriber, &c.contract_id, &(PRICE * 10), &6_000_000);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+
+    // Advance the clock so the next charge is due, and the ledger sequence
+    // so the stored TTL drops below the renewal threshold.
+    advance(c.env, PERIOD);
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+
+    let (plan_ttl_before, sub_ttl_before) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_before, 14 * day_in_ledgers);
+    assert_eq!(sub_ttl_before, 14 * day_in_ledgers);
+
+    c.client.charge(&sub_id);
+
+    let (plan_ttl_after, sub_ttl_after) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_after, ttl_extend_to);
+    assert_eq!(sub_ttl_after, ttl_extend_to);
+}
+
+/// `cancel` extends the TTL of the subscription it rewrites, but it never
+/// reads or writes the plan, so the plan's TTL is left exactly where it was.
+#[test]
+fn cancel_extends_subscription_ttl_but_not_plan_ttl() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl_extend_to: u32 = 30 * day_in_ledgers;
+
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+
+    let (plan_ttl_before, sub_ttl_before) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_before, 14 * day_in_ledgers);
+    assert_eq!(sub_ttl_before, 14 * day_in_ledgers);
+
+    c.client.cancel(&sub_id);
+
+    let (plan_ttl_after, sub_ttl_after) = env.as_contract(&c.contract_id, || {
+        (
+            env.storage().persistent().get_ttl(&DataKey::Plan(plan_id)),
+            env.storage().persistent().get_ttl(&DataKey::Sub(sub_id)),
+        )
+    });
+    assert_eq!(plan_ttl_after, plan_ttl_before);
+    assert_eq!(sub_ttl_after, ttl_extend_to);
 }
 
 // ------------------------------------------------ subscriber subscription index
@@ -2759,7 +3128,6 @@ fn list_subscriptions_cost_at_1000_entries() {
 fn allow_list_events_include_token_address_and_failed_calls_emit_nothing() {
     let env = Env::default();
     let c = setup(&env);
-    c.client.init_admin(&Address::generate(&env));
     let token = c.token.address.clone();
 
     // `manager_events` holds only the last contract call's events, so each
@@ -2824,8 +3192,6 @@ fn create_plan_rejects_tokens_not_on_the_allow_list() {
 fn allowing_and_disallowing_a_token() {
     let env = Env::default();
     let c = setup(&env);
-    let admin = Address::generate(&env);
-    c.client.init_admin(&admin);
     let token = c.token.address.clone();
 
     c.client.allow_token(&token);
@@ -2867,16 +3233,7 @@ fn allow_list_changes_need_the_admin() {
     let env = Env::default();
     let c = setup(&env);
     let token = c.token.address.clone();
-    assert_eq!(
-        c.client.try_allow_token(&token),
-        Err(Ok(Error::AdminNotInitialized))
-    );
-    assert_eq!(
-        c.client.try_disallow_token(&token),
-        Err(Ok(Error::AdminNotInitialized))
-    );
 
-    c.client.init_admin(&Address::generate(&env));
     env.mock_auths(&[]);
     assert!(c.client.try_allow_token(&token).is_err());
     env.mock_all_auths();
@@ -2903,13 +3260,12 @@ fn sign_as(c: &Ctx, signer: &Address, fn_name: &str, args: Vec<Val>) {
 #[test]
 fn only_the_latest_nominee_can_accept_an_admin_transfer() {
     let env = Env::default();
-    let c = setup(&env);
     let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let replaced = Address::generate(&env);
     let nominee = Address::generate(&env);
-    c.client.init_admin(&admin);
 
-    // An initialized admin with no nomination still has nothing to accept.
+    // The constructor-set admin with no nomination still has nothing to accept.
     assert_eq!(c.client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
 
     c.client.nominate_admin(&replaced);
@@ -2943,11 +3299,10 @@ fn only_the_latest_nominee_can_accept_an_admin_transfer() {
 #[test]
 fn admin_calls_signed_by_another_account_fail_and_change_nothing() {
     let env = Env::default();
-    let c = setup(&env);
     let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let outsider = Address::generate(&env);
     let token = c.token.address.clone();
-    c.client.init_admin(&admin);
 
     sign_as(
         &c,
@@ -2994,26 +3349,9 @@ fn admin_calls_signed_by_another_account_fail_and_change_nothing() {
 }
 
 #[test]
-fn init_admin_needs_the_new_admins_own_signature() {
-    let env = Env::default();
-    let c = setup(&env);
-    let admin = Address::generate(&env);
-    let outsider = Address::generate(&env);
-
-    sign_as(&c, &outsider, "init_admin", (admin.clone(),).into_val(&env));
-    assert!(c.client.try_init_admin(&admin).is_err());
-    assert_eq!(c.client.get_admin(), None);
-
-    sign_as(&c, &admin, "init_admin", (admin.clone(),).into_val(&env));
-    c.client.init_admin(&admin);
-    assert_eq!(c.client.get_admin(), Some(admin));
-}
-
-#[test]
 fn disallowing_a_token_that_was_never_listed_fails() {
     let env = Env::default();
     let c = setup(&env);
-    c.client.init_admin(&Address::generate(&env));
     let never_listed = Address::generate(&env);
 
     assert_eq!(
@@ -3032,31 +3370,29 @@ fn disallowing_a_token_that_was_never_listed_fails() {
 }
 
 #[test]
-fn init_admin_stays_closed_after_an_admin_transfer() {
+fn admin_cannot_be_reset_after_a_transfer() {
     let env = Env::default();
-    let c = setup(&env);
     let admin = Address::generate(&env);
+    let c = setup_with_admin(&env, &admin);
     let next_admin = Address::generate(&env);
-    c.client.init_admin(&admin);
     c.client.nominate_admin(&next_admin);
     c.client.accept_admin();
 
-    // Neither the old admin nor a fresh address can reset the role.
-    assert_eq!(
-        c.client.try_init_admin(&admin),
-        Err(Ok(Error::AdminAlreadyInitialized))
-    );
-    assert_eq!(
-        c.client.try_init_admin(&Address::generate(&env)),
-        Err(Ok(Error::AdminAlreadyInitialized))
-    );
+    // There is no entry point that resets `Admin`: the constructor runs
+    // only once, at deployment, and the only way to change the role
+    // afterwards is the two-step `nominate_admin` / `accept_admin` transfer
+    // completed above. The previous admin has no path back to it except
+    // being re-nominated and accepted by the current admin.
+    sign_as(&c, &admin, "pause", ().into_val(&env));
+    assert!(c.client.try_pause().is_err());
     assert_eq!(c.client.get_admin(), Some(next_admin));
 }
 
 /// Clients match on these numbers, so changing one is a breaking change.
+/// Code 10 (`AdminAlreadyInitialized`) was retired along with `init_admin`
+/// and is intentionally absent, not renumbered.
 #[test]
 fn admin_error_codes_are_stable() {
-    assert_eq!(Error::AdminAlreadyInitialized as u32, 10);
     assert_eq!(Error::AdminNotInitialized as u32, 11);
     assert_eq!(Error::NoPendingAdmin as u32, 12);
     assert_eq!(Error::ContractPaused as u32, 13);
@@ -3496,6 +3832,566 @@ fn a_pending_nomination_ttl_is_extended_when_read() {
     assert_eq!(ttl(), 30 * day_in_ledgers);
 }
 
+// --------------------------------------------------------- plan metadata hash
+
+fn hash(env: &Env, fill: u8) -> BytesN<32> {
+    BytesN::from_array(env, &[fill; 32])
+}
+
+#[test]
+fn set_plan_metadata_hash_success_and_replacement() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), None);
+
+    let terms_v1 = hash(&env, 1);
+    c.client.set_plan_metadata_hash(&plan_id, &terms_v1);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, c.merchant);
+    // `events().all()` only holds the latest invocation, so check the event
+    // before calling the getter.
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::PlanMetadataHashSet {
+            plan_id,
+            hash: terms_v1.clone(),
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), Some(terms_v1));
+
+    // Replacing an existing hash overwrites it and emits again.
+    let terms_v2 = hash(&env, 2);
+    c.client.set_plan_metadata_hash(&plan_id, &terms_v2);
+    let mut expected = Vec::new(&env);
+    expected.push_back(emitted(
+        &c,
+        &events::PlanMetadataHashSet {
+            plan_id,
+            hash: terms_v2.clone(),
+        },
+    ));
+    assert_eq!(manager_events(&c), expected);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), Some(terms_v2));
+}
+
+#[test]
+fn set_plan_metadata_hash_rejects_wrong_caller() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let outsider = Address::generate(&env);
+
+    sign_as(
+        &c,
+        &outsider,
+        "set_plan_metadata_hash",
+        (plan_id, hash(&env, 9)).into_val(&env),
+    );
+    assert!(c
+        .client
+        .try_set_plan_metadata_hash(&plan_id, &hash(&env, 9))
+        .is_err());
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), None);
+}
+
+#[test]
+fn set_plan_metadata_hash_rejects_unknown_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(
+        c.client.try_set_plan_metadata_hash(&99, &hash(&env, 1)),
+        Err(Ok(Error::PlanNotFound))
+    );
+}
+
+#[test]
+fn get_plan_metadata_hash_is_none_for_unknown_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    assert_eq!(c.client.get_plan_metadata_hash(&99), None);
+}
+
+#[test]
+fn plan_metadata_hash_does_not_affect_subscribing_or_charging() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 3));
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    advance(&env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+
+    // Setting it after the plan is deactivated (and while paused) still
+    // works: it only describes the plan, it does not gate charging.
+    c.client.deactivate_plan(&plan_id);
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 4));
+    c.client.pause();
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 5));
+    assert_eq!(
+        c.client.get_plan_metadata_hash(&plan_id),
+        Some(hash(&env, 5))
+    );
+}
+
+#[test]
+fn plan_metadata_hash_ttl_is_extended_when_read() {
+    use crate::types::DataKey;
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let env = Env::default();
+    let c = setup(&env);
+    env.ledger().with_mut(|l| l.sequence_number = 1_000);
+    let plan_id = new_plan(&c);
+    c.client.set_plan_metadata_hash(&plan_id, &hash(&env, 6));
+
+    let day_in_ledgers: u32 = 17_280;
+    let ttl = || {
+        env.as_contract(&c.contract_id, || {
+            env.storage()
+                .persistent()
+                .get_ttl(&DataKey::PlanMetadataHash(plan_id))
+        })
+    };
+    assert_eq!(ttl(), 30 * day_in_ledgers);
+
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 16 * day_in_ledgers);
+    assert!(c.client.get_plan_metadata_hash(&plan_id).is_some());
+    assert_eq!(ttl(), 30 * day_in_ledgers);
+}
+
+// ------------------------------------------- disallow_token on existing plans
+
+#[test]
+fn disallow_token_blocks_new_plan_creation() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &token, &PRICE, &PERIOD),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+}
+
+/// `subscribe` does not check the plan's token against the allow-list (only
+/// `create_plan` does, per `subscription_plan` in lib.rs), so a disallowed
+/// token does not stop new subscribers from joining an existing plan. This
+/// may be more permissive than a reader of `disallow_token`'s doc comment
+/// ("existing plans and subscriptions are not affected") would expect, since
+/// it also covers subscribers who join *after* the token was disallowed, not
+/// just ones who joined before. Pinned here as the current, real behavior.
+#[test]
+fn disallow_token_does_not_block_subscribing_to_an_existing_plan() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Active
+    );
+}
+
+#[test]
+fn disallow_token_does_not_block_charging_an_existing_subscription() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    advance(&env, PERIOD);
+    assert!(c.client.is_due(&sub_id));
+    c.client.charge(&sub_id);
+    assert_eq!(c.client.get_subscription(&sub_id).charges, 2);
+}
+
+#[test]
+fn disallow_token_does_not_block_cancelling_an_existing_subscription() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+
+    c.client.cancel(&sub_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Cancelled
+    );
+}
+
+#[test]
+fn allow_token_again_restores_plan_creation() {
+    let env = Env::default();
+    let c = setup(&env);
+    allow_test_token(&c);
+    let token = c.token.address.clone();
+    c.client.disallow_token(&token);
+    assert_eq!(
+        c.client
+            .try_create_plan(&c.merchant, &token, &PRICE, &PERIOD),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+
+    c.client.allow_token(&token);
+    let plan_id = c.client.create_plan(&c.merchant, &token, &PRICE, &PERIOD);
+    assert!(c.client.get_plan(&plan_id).active);
+}
+
+#[test]
+fn self_subscription_follows_the_current_merchant_after_plan_transfer() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let new_merchant = Address::generate(&env);
+    c.token_admin.mint(&c.merchant, &(PRICE * 2));
+    c.token_admin.mint(&new_merchant, &(PRICE * 2));
+
+    transfer_plan(&c, plan_id, &new_merchant);
+
+    // The new merchant cannot subscribe to the plan they now own.
+    assert_eq!(
+        c.client.try_subscribe(&new_merchant, &plan_id),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert_eq!(
+        c.client
+            .try_subscribe_with_approval(&new_merchant, &plan_id, &PRICE, &APPROVE_UNTIL),
+        Err(Ok(Error::SelfSubscription))
+    );
+    assert_eq!(c.token.allowance(&new_merchant, &c.contract_id), 0);
+
+    // The previous merchant is no longer the payee and can now subscribe.
+    let sub_id = c
+        .client
+        .subscribe_with_approval(&c.merchant, &plan_id, &PRICE, &APPROVE_UNTIL);
+    assert_eq!(c.client.get_subscription(&sub_id).subscriber, c.merchant);
+    assert_eq!(c.token.balance(&c.merchant), PRICE);
+    assert_eq!(c.token.balance(&new_merchant), PRICE * 3);
+}
+
+#[test]
+fn plan_transfer_to_an_existing_subscriber_keeps_their_subscription_and_blocks_resubscribe() {
+    let env = Env::default();
+    let c = setup(&env);
+    let plan_id = new_plan(&c);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+    transfer_plan(&c, plan_id, &c.subscriber);
+
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Active
+    );
+    c.client.cancel(&sub_id);
+    assert_eq!(
+        c.client.get_subscription(&sub_id).status,
+        SubscriptionStatus::Cancelled
+    );
+
+    assert_eq!(
+        c.client.try_subscribe(&c.subscriber, &plan_id),
+        Err(Ok(Error::SelfSubscription))
+    );
+}
+
+/// #132: every `Error` variant is reachable through the public contract API.
+///
+/// `trigger` builds the smallest scenario that returns each variant, in a
+/// fresh environment. Its `match` has no wildcard arm, so adding a variant to
+/// errors.rs without a scenario here is a compile error. `ALL` is checked
+/// against errors.rs and the error table in docs/ARCHITECTURE.md, so the code,
+/// the docs and this test cannot drift apart. The narrower tests elsewhere in
+/// this file still cover each error in context; see the table in the PR.
+mod error_coverage {
+    extern crate std;
+
+    use std::{collections::BTreeMap, string::String, string::ToString};
+
+    use soroban_sdk::{testutils::Address as _, testutils::Ledger as _, Address, Env, Vec};
+
+    use super::{advance, allow_test_token, new_plan, setup, APPROVE_UNTIL, PERIOD, PRICE};
+    use crate::{Error, MAX_CHARGE_MANY, MIN_PERIOD_SECS};
+
+    const ALL: [Error; 25] = [
+        Error::InvalidAmount,
+        Error::InvalidPeriod,
+        Error::PlanNotFound,
+        Error::PlanInactive,
+        Error::SubscriptionNotFound,
+        Error::SubscriptionNotActive,
+        Error::NotDue,
+        Error::PaymentFailed,
+        Error::PlanAlreadyInactive,
+        Error::AdminNotInitialized,
+        Error::NoPendingAdmin,
+        Error::ContractPaused,
+        Error::AlreadyPaused,
+        Error::NotPaused,
+        Error::PlanFull,
+        Error::TokenNotAllowed,
+        Error::TokenAlreadyAllowed,
+        Error::ScheduleOverflow,
+        Error::DuplicateActiveSubscription,
+        Error::BatchTooLarge,
+        Error::SubscriberMismatch,
+        Error::NoPendingMerchant,
+        Error::NomineeIsMerchant,
+        Error::IdExhausted,
+        Error::SelfSubscription,
+    ];
+
+    /// The contract error from a `try_*` call; panics on success or on a
+    /// host-level failure, which would mean the scenario is wrong.
+    macro_rules! contract_err {
+        ($call:expr) => {
+            match $call {
+                Err(Ok(e)) => e,
+                Err(Err(_)) => panic!("host error instead of a contract error"),
+                Ok(_) => panic!("call succeeded instead of returning an error"),
+            }
+        };
+    }
+
+    /// A funded, approved subscriber other than the default one.
+    fn funded(c: &super::Ctx) -> Address {
+        let who = Address::generate(c.env);
+        c.token_admin.mint(&who, &(PRICE * 10));
+        c.token
+            .approve(&who, &c.contract_id, &(PRICE * 10), &APPROVE_UNTIL);
+        who
+    }
+
+    /// Runs the scenario for `expected` and returns the error it produced.
+    fn trigger(expected: Error) -> Error {
+        let env = Env::default();
+        let c = setup(&env);
+        match expected {
+            Error::SelfSubscription => {
+                let plan_id = new_plan(&c);
+                contract_err!(c.client.try_subscribe(&c.merchant, &plan_id))
+            }
+            Error::IdExhausted => {
+                allow_test_token(&c);
+                env.as_contract(&c.contract_id, || {
+                    env.storage()
+                        .instance()
+                        .set(&crate::types::DataKey::PlanCount, &u64::MAX);
+                });
+                contract_err!(c.client.try_create_plan(
+                    &c.merchant,
+                    &c.token.address,
+                    &PRICE,
+                    &PERIOD
+                ))
+            }
+            Error::InvalidAmount => {
+                allow_test_token(&c);
+                contract_err!(c
+                    .client
+                    .try_create_plan(&c.merchant, &c.token.address, &0, &PERIOD))
+            }
+            Error::InvalidPeriod => {
+                allow_test_token(&c);
+                contract_err!(c.client.try_create_plan(
+                    &c.merchant,
+                    &c.token.address,
+                    &PRICE,
+                    &(MIN_PERIOD_SECS - 1)
+                ))
+            }
+            Error::PlanNotFound => contract_err!(c.client.try_get_plan(&7)),
+            Error::PlanInactive => {
+                let plan_id = new_plan(&c);
+                c.client.deactivate_plan(&plan_id);
+                contract_err!(c.client.try_subscribe(&c.subscriber, &plan_id))
+            }
+            Error::SubscriptionNotFound => contract_err!(c.client.try_get_subscription(&7)),
+            Error::SubscriptionNotActive => {
+                let plan_id = new_plan(&c);
+                let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+                c.client.cancel(&sub_id);
+                contract_err!(c.client.try_cancel(&sub_id))
+            }
+            Error::NotDue => {
+                let plan_id = new_plan(&c);
+                let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+                contract_err!(c.client.try_charge(&sub_id))
+            }
+            Error::PaymentFailed => {
+                // Pays the first period directly but never approves the contract.
+                let plan_id = new_plan(&c);
+                let lazy = Address::generate(c.env);
+                c.token_admin.mint(&lazy, &(PRICE * 2));
+                let sub_id = c.client.subscribe(&lazy, &plan_id);
+                advance(c.env, PERIOD);
+                contract_err!(c.client.try_charge(&sub_id))
+            }
+            Error::PlanAlreadyInactive => {
+                let plan_id = new_plan(&c);
+                c.client.deactivate_plan(&plan_id);
+                contract_err!(c.client.try_deactivate_plan(&plan_id))
+            }
+            // Unreachable through the public API since the constructor sets the
+            // admin, so remove it from storage to exercise the defensive check.
+            Error::AdminNotInitialized => {
+                env.as_contract(&c.contract_id, || {
+                    env.storage()
+                        .instance()
+                        .remove(&crate::types::DataKey::Admin);
+                });
+                contract_err!(c.client.try_pause())
+            }
+            Error::NoPendingAdmin => {
+                contract_err!(c.client.try_accept_admin())
+            }
+            Error::ContractPaused => {
+                allow_test_token(&c);
+                c.client.pause();
+                contract_err!(c.client.try_create_plan(
+                    &c.merchant,
+                    &c.token.address,
+                    &PRICE,
+                    &PERIOD
+                ))
+            }
+            Error::AlreadyPaused => {
+                c.client.pause();
+                contract_err!(c.client.try_pause())
+            }
+            Error::NotPaused => {
+                contract_err!(c.client.try_unpause())
+            }
+            Error::PlanFull => {
+                let plan_id = new_plan(&c);
+                c.client.set_max_subscribers(&plan_id, &Some(1));
+                c.client.subscribe(&c.subscriber, &plan_id);
+                contract_err!(c.client.try_subscribe(&funded(&c), &plan_id))
+            }
+            Error::TokenNotAllowed => contract_err!(c.client.try_create_plan(
+                &c.merchant,
+                &c.token.address,
+                &PRICE,
+                &PERIOD
+            )),
+            Error::TokenAlreadyAllowed => {
+                allow_test_token(&c);
+                contract_err!(c.client.try_allow_token(&c.token.address))
+            }
+            Error::ScheduleOverflow => {
+                let plan_id = new_plan(&c);
+                env.ledger().set_timestamp(u64::MAX - PERIOD + 1);
+                contract_err!(c.client.try_subscribe(&c.subscriber, &plan_id))
+            }
+            Error::DuplicateActiveSubscription => {
+                let plan_id = new_plan(&c);
+                c.client.subscribe(&c.subscriber, &plan_id);
+                contract_err!(c.client.try_subscribe(&c.subscriber, &plan_id))
+            }
+            Error::BatchTooLarge => {
+                let mut ids = Vec::new(&env);
+                for id in 1..=u64::from(MAX_CHARGE_MANY) + 1 {
+                    ids.push_back(id);
+                }
+                contract_err!(c.client.try_charge_many(&ids))
+            }
+            Error::SubscriberMismatch => {
+                let plan_id = new_plan(&c);
+                let other = funded(&c);
+                let foreign = c.client.subscribe(&other, &plan_id);
+                let ids = soroban_sdk::vec![&env, foreign];
+                contract_err!(c.client.try_cancel_many(&c.subscriber, &ids))
+            }
+            Error::NoPendingMerchant => {
+                let plan_id = new_plan(&c);
+                contract_err!(c.client.try_accept_merchant(&plan_id))
+            }
+            Error::NomineeIsMerchant => {
+                let plan_id = new_plan(&c);
+                contract_err!(c.client.try_nominate_merchant(&plan_id, &c.merchant))
+            }
+        }
+    }
+
+    #[test]
+    fn every_error_variant_is_reachable_through_the_public_api() {
+        for expected in ALL {
+            assert_eq!(trigger(expected), expected, "scenario for {expected:?}");
+        }
+    }
+
+    /// `Name = code` pairs declared in errors.rs.
+    fn declared_in_errors_rs() -> BTreeMap<u32, String> {
+        let mut out = BTreeMap::new();
+        for line in include_str!("errors.rs").lines() {
+            let line = line.trim().trim_end_matches(',');
+            if let Some((name, code)) = line.split_once(" = ") {
+                if let Ok(code) = code.parse::<u32>() {
+                    out.insert(code, name.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// `| code | `Name` | ... |` rows of the "Error codes" table in
+    /// docs/ARCHITECTURE.md.
+    fn documented_in_architecture_md() -> BTreeMap<u32, String> {
+        let doc = include_str!("../../../docs/ARCHITECTURE.md");
+        let section = doc
+            .split("## Error codes")
+            .nth(1)
+            .expect("ARCHITECTURE.md has an Error codes section");
+        let section = section.split("\n## ").next().unwrap();
+        let mut out = BTreeMap::new();
+        for row in section.lines().filter(|l| l.starts_with('|')) {
+            let cells: std::vec::Vec<&str> = row.split('|').map(str::trim).collect();
+            if let (Some(code), Some(name)) = (cells.get(1), cells.get(2)) {
+                // Retired codes stay in the table but have no variant.
+                if name.contains("retired") {
+                    continue;
+                }
+                if let Ok(code) = code.parse::<u32>() {
+                    out.insert(code, name.trim_matches('`').to_string());
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_variant_list_matches_errors_rs_and_the_architecture_doc() {
+        let from_test: BTreeMap<u32, String> = ALL
+            .iter()
+            .map(|e| (*e as u32, std::format!("{e:?}")))
+            .collect();
+        assert_eq!(from_test.len(), ALL.len(), "codes are unique");
+        assert_eq!(declared_in_errors_rs(), from_test, "errors.rs vs ALL");
+        assert_eq!(
+            documented_in_architecture_md(),
+            from_test,
+            "ARCHITECTURE.md vs ALL"
+        );
+    }
+}
+
 // ------------------------------------------------------------- re-entrancy
 
 /// A token that tries to call back into `charge` from inside `transfer_from`,
@@ -3620,7 +4516,7 @@ fn hostile_setup(env: &Env) -> Hostile<'_> {
     env.mock_all_auths();
     env.ledger().set_timestamp(START);
     let token = HostileTokenClient::new(env, &env.register(HostileToken, ()));
-    let contract_id = env.register(SubscriptionManager, ());
+    let contract_id = env.register(SubscriptionManager, (Address::generate(env),));
     let client = SubscriptionManagerClient::new(env, &contract_id);
     let merchant = Address::generate(env);
     let subscriber = Address::generate(env);
@@ -3628,7 +4524,6 @@ fn hostile_setup(env: &Env) -> Hostile<'_> {
 
     // Plans need an allow-listed token; listing a hostile one is exactly the
     // mistake these tests guard against.
-    client.init_admin(&Address::generate(env));
     client.allow_token(&token.address);
     let plan_id = client.create_plan(&merchant, &token.address, &PRICE, &PERIOD);
     let sub_id = client.subscribe(&subscriber, &plan_id);
@@ -3742,9 +4637,8 @@ mod issuer_powers {
         let token = TokenClient::new(env, &sac.address());
         let issuer = StellarAssetClient::new(env, &sac.address());
 
-        let contract_id = env.register(SubscriptionManager, ());
+        let contract_id = env.register(SubscriptionManager, (Address::generate(env),));
         let client = SubscriptionManagerClient::new(env, &contract_id);
-        client.init_admin(&Address::generate(env));
         client.allow_token(&token.address);
 
         let merchant = Address::generate(env);
@@ -4291,6 +5185,237 @@ mod schedule {
         let sub = c.client.get_subscription(&sub_id);
         assert_eq!(sub.charges, 1);
         assert_eq!(sub.next_charge, u64::MAX);
+    }
+}
+
+mod pagination_properties {
+    use proptest::prelude::*;
+    use soroban_sdk::Env;
+
+    use super::{allow_test_token, new_plan, setup};
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        /// Both list entrypoints remain safe and bounded for arbitrary offsets
+        /// and limits, including explicit values at the u32 boundaries.
+        #[test]
+        fn prop_list_pages_handle_arbitrary_start_and_limit(start in any::<u32>(), limit in any::<u32>()) {
+            let env = Env::default();
+            let c = setup(&env);
+            allow_test_token(&c);
+
+            let plan_1 = new_plan(&c);
+            let plan_2 = new_plan(&c);
+            let plan_3 = new_plan(&c);
+            c.client.subscribe(&c.subscriber, &plan_1);
+            c.client.subscribe(&c.subscriber, &plan_2);
+            c.client.subscribe(&c.subscriber, &plan_3);
+
+            let plan_ids = [plan_1, plan_2, plan_3];
+            let subscription_ids = [1_u64, 2, 3];
+            let cases = [
+                (start, limit),
+                (0, 0),
+                (1, 1),
+                (3, u32::MAX),
+                (u32::MAX - 1, u32::MAX),
+                (u32::MAX, u32::MAX),
+            ];
+
+            for (start, limit) in cases {
+                let start_wide = u64::from(start);
+                let end_wide = start_wide.saturating_add(u64::from(limit));
+                let mut expected_plans = soroban_sdk::Vec::new(&env);
+                for (index, id) in plan_ids.iter().enumerate() {
+                    let index = index as u64;
+                    if index >= start_wide && index < end_wide {
+                        expected_plans.push_back(*id);
+                    }
+                }
+                let plans = c.client.list_plans(&c.merchant, &start, &limit);
+                prop_assert!(plans.len() <= limit);
+                prop_assert!(u64::from(plans.len()) <= 3_u64.saturating_sub(start_wide));
+                prop_assert_eq!(plans, expected_plans);
+
+                let mut expected_subscriptions = soroban_sdk::Vec::new(&env);
+                for (index, id) in subscription_ids.iter().enumerate() {
+                    let index = index as u64;
+                    if index >= start_wide && index < end_wide {
+                        expected_subscriptions.push_back(*id);
+                    }
+                }
+                let subscriptions = c.client.list_subscriptions(&c.subscriber, &start, &limit);
+                prop_assert!(subscriptions.len() <= limit);
+                prop_assert!(u64::from(subscriptions.len()) <= 3_u64.saturating_sub(start_wide));
+                prop_assert_eq!(subscriptions, expected_subscriptions);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------- resource usage
+
+/// Measures CPU instructions and memory for `subscribe`, `charge` and
+/// `cancel`, with a small amount of existing state and with 100 existing
+/// subscriptions on the plan, as a baseline and an early warning if the
+/// contract becomes noticeably more expensive as state grows.
+///
+/// **The ceilings asserted below are placeholders, not real measurements.**
+/// This environment does not run `cargo test`, so the actual instruction and
+/// memory counts for this SDK/contract version have never been observed
+/// here. Run
+/// `cargo test --package subscription-manager resource_usage -- --nocapture`
+/// once, read the printed values, and replace every `UNVERIFIED_CEILING_*`
+/// constant below with the real measured value plus headroom. The
+/// `docs/RESOURCE_USAGE.md` table this issue also added must be filled in
+/// from that same run; its cells currently say so explicitly instead of
+/// carrying invented numbers.
+mod resource_usage {
+    extern crate std;
+
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+
+    use super::{new_plan, setup, PERIOD, PRICE};
+
+    // PLACEHOLDER: unverified. See the module doc comment above.
+    const UNVERIFIED_CEILING_INSTRUCTIONS: i64 = 50_000_000;
+    const UNVERIFIED_CEILING_MEM_BYTES: i64 = 10_000_000;
+
+    struct Usage {
+        instructions: i64,
+        mem_bytes: i64,
+    }
+
+    fn measure(env: &Env, f: impl FnOnce()) -> Usage {
+        f();
+        let resources = env.cost_estimate().resources();
+        Usage {
+            instructions: resources.instructions,
+            mem_bytes: resources.mem_bytes,
+        }
+    }
+
+    fn assert_within_ceiling(label: &str, usage: &Usage) {
+        // Printed so a real `cargo test -- --nocapture` run surfaces the
+        // numbers that belong in docs/RESOURCE_USAGE.md and in the
+        // UNVERIFIED_CEILING_* constants above.
+        std::println!(
+            "{label}: {} instructions, {} mem_bytes",
+            usage.instructions,
+            usage.mem_bytes
+        );
+        assert!(
+            usage.instructions < UNVERIFIED_CEILING_INSTRUCTIONS,
+            "{label}: {} instructions exceeds the placeholder ceiling of {}",
+            usage.instructions,
+            UNVERIFIED_CEILING_INSTRUCTIONS
+        );
+        assert!(
+            usage.mem_bytes < UNVERIFIED_CEILING_MEM_BYTES,
+            "{label}: {} mem_bytes exceeds the placeholder ceiling of {}",
+            usage.mem_bytes,
+            UNVERIFIED_CEILING_MEM_BYTES
+        );
+    }
+
+    /// Creates `count` additional active subscriptions on `plan_id`, each for
+    /// a distinct, funded and approved subscriber.
+    fn fill_subscriptions(c: &super::Ctx<'_>, plan_id: u64, count: u32) {
+        let live_until = c.env.ledger().sequence().saturating_add(6_000_000);
+        for _ in 0..count {
+            let subscriber = Address::generate(c.env);
+            c.token_admin.mint(&subscriber, &(PRICE * 2));
+            c.token
+                .approve(&subscriber, &c.contract_id, &(PRICE * 2), &live_until);
+            c.client.subscribe(&subscriber, &plan_id);
+        }
+    }
+
+    #[test]
+    fn subscribe_resource_usage_small_state() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        let other = Address::generate(c.env);
+        c.token_admin.mint(&other, &(PRICE * 2));
+
+        let usage = measure(&env, || {
+            c.client.subscribe(&other, &plan_id);
+        });
+        assert_within_ceiling("subscribe (small state)", &usage);
+    }
+
+    #[test]
+    fn subscribe_resource_usage_with_100_existing_subscriptions() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        fill_subscriptions(&c, plan_id, 100);
+
+        let other = Address::generate(c.env);
+        c.token_admin.mint(&other, &(PRICE * 2));
+
+        let usage = measure(&env, || {
+            c.client.subscribe(&other, &plan_id);
+        });
+        assert_within_ceiling("subscribe (100 existing subscriptions)", &usage);
+    }
+
+    #[test]
+    fn charge_resource_usage_small_state() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+        super::advance(c.env, PERIOD);
+
+        let usage = measure(&env, || {
+            c.client.charge(&sub_id);
+        });
+        assert_within_ceiling("charge (small state)", &usage);
+    }
+
+    #[test]
+    fn charge_resource_usage_with_100_existing_subscriptions() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        fill_subscriptions(&c, plan_id, 100);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+        super::advance(c.env, PERIOD);
+
+        let usage = measure(&env, || {
+            c.client.charge(&sub_id);
+        });
+        assert_within_ceiling("charge (100 existing subscriptions)", &usage);
+    }
+
+    #[test]
+    fn cancel_resource_usage_small_state() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+        let usage = measure(&env, || {
+            c.client.cancel(&sub_id);
+        });
+        assert_within_ceiling("cancel (small state)", &usage);
+    }
+
+    #[test]
+    fn cancel_resource_usage_with_100_existing_subscriptions() {
+        let env = Env::default();
+        let c = setup(&env);
+        let plan_id = new_plan(&c);
+        fill_subscriptions(&c, plan_id, 100);
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+
+        let usage = measure(&env, || {
+            c.client.cancel(&sub_id);
+        });
+        assert_within_ceiling("cancel (100 existing subscriptions)", &usage);
     }
 }
 

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { SiteFooter } from "../../components/SiteFooter";
-import { StatusBanner } from "../../components/StatusBanner";
-import { SubscriptionLookup } from "../../components/SubscriptionLookup";
-import { getSiteConfig } from "../../lib/config";
+import { SiteFooter } from "../../../components/SiteFooter";
+import { StatusBanner } from "../../../components/StatusBanner";
+import { SubscriptionLookup } from "../../../components/SubscriptionLookup";
+import { getSiteConfig } from "../../../lib/config";
+import { defaultLocale, getMessages } from "../../../lib/i18n";
 
 export const metadata: Metadata = {
-  title: "Look up a subscription · Standing Order",
+  title: "Look up a subscription",
   description: "See a Standing Order subscription's plan, status and next charge time. Read-only.",
 };
 
@@ -15,11 +16,12 @@ export default async function SubscriptionPage({
   searchParams: Promise<{ id?: string | string[] }>;
 }) {
   const config = getSiteConfig();
+  const messages = getMessages(defaultLocale);
   const { id } = await searchParams;
   const initialId = typeof id === "string" ? id : undefined;
   return (
     <>
-      <StatusBanner />
+      <StatusBanner text={messages.banner.text} />
       <main>
         <p>
           <a href="/">← Standing Order</a>
@@ -35,7 +37,7 @@ export default async function SubscriptionPage({
           initialId={initialId}
         />
       </main>
-      <SiteFooter config={config} />
+      <SiteFooter config={config} messages={messages.footer} />
     </>
   );
 }

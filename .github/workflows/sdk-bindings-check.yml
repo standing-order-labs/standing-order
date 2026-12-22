@@ -1,0 +1,30 @@
+name: SDK bindings freshness
+
+on:
+  pull_request:
+    paths:
+      - "contracts/**"
+      - "packages/sdk/src/generated/**"
+      - "packages/sdk/scripts/check-bindings-freshness.mjs"
+  push:
+    branches: [main]
+    paths:
+      - "contracts/**"
+      - "packages/sdk/src/generated/**"
+
+permissions:
+  contents: read
+
+jobs:
+  check-bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Report drift between the contract and the bindings
+        working-directory: packages/sdk
+        run: node scripts/check-bindings-freshness.mjs

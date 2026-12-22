@@ -1,13 +1,4 @@
-import {
-  BASE_FEE,
-  Contract,
-  Keypair,
-  TransactionBuilder,
-  nativeToScVal,
-  rpc,
-  scValToNative,
-  xdr,
-} from "@stellar/stellar-sdk";
+import { Contract, Keypair, TransactionBuilder, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import type { Config } from "./config.js";
 import { firstLine, parseSimulationError } from "./contract-errors.js";
 import { sleep } from "./util.js";
@@ -145,11 +136,7 @@ export function isTransientRpcError(err: unknown, seen = new Set<unknown>()): bo
 }
 
 /** Contract events the keeper cares about, as emitted by subscription-manager. */
-export type KeeperEventName =
-  | "subscribed"
-  | "cancelled"
-  | "plan_deactivated"
-  | "charged";
+export type KeeperEventName = "subscribed" | "cancelled" | "plan_deactivated" | "charged";
 
 /** A normalized, indexer-facing view of a contract event. */
 export interface KeeperEvent {
@@ -204,7 +191,14 @@ export type ChargeSimulation =
 /** The RPC calls `StellarChain` makes. `rpc.Server` satisfies it; tests pass a fake. */
 export type ChainRpc = Pick<
   rpc.Server,
-  "getAccount" | "getAccountEntry" | "getNetwork" | "simulateTransaction" | "sendTransaction" | "getTransaction" | "getLatestLedger" | "getEvents"
+  | "getAccount"
+  | "getAccountEntry"
+  | "getNetwork"
+  | "simulateTransaction"
+  | "sendTransaction"
+  | "getTransaction"
+  | "getLatestLedger"
+  | "getEvents"
 >;
 
 export interface StellarChainOptions {
@@ -223,12 +217,7 @@ function simulationFailure(method: string, error: string): string {
   return `simulation of ${method} failed: ${firstLine(error)}${suffix}`;
 }
 
-const EVENT_NAMES: KeeperEventName[] = [
-  "subscribed",
-  "cancelled",
-  "plan_deactivated",
-  "charged",
-];
+const EVENT_NAMES: KeeperEventName[] = ["subscribed", "cancelled", "plan_deactivated", "charged"];
 
 function decodeTopics(raw: xdr.ScVal[]): string[] {
   return raw.map((t) => {
@@ -241,11 +230,7 @@ function decodeTopics(raw: xdr.ScVal[]): string[] {
   });
 }
 
-function toKeeperEvent(
-  eventId: string,
-  ledger: number,
-  topics: xdr.ScVal[],
-): KeeperEvent | null {
+function toKeeperEvent(eventId: string, ledger: number, topics: xdr.ScVal[]): KeeperEvent | null {
   const decoded = decodeTopics(topics);
   const name = decoded[0] as KeeperEventName | undefined;
   if (!name || !EVENT_NAMES.includes(name)) {
@@ -277,6 +262,8 @@ export class StellarChain implements KeeperChain {
   private readonly contract: Contract;
   private readonly networkPassphrase: string;
   private readonly contractId: string;
+  private readonly feeStroops: string;
+  private readonly txTimeoutSeconds: number;
   private readonly confirmAttempts: number;
   private readonly wait: () => Promise<void>;
 
@@ -288,6 +275,8 @@ export class StellarChain implements KeeperChain {
     this.contract = new Contract(cfg.contractId);
     this.contractId = cfg.contractId;
     this.networkPassphrase = cfg.networkPassphrase;
+    this.feeStroops = String(cfg.feeStroops);
+    this.txTimeoutSeconds = cfg.txTimeoutSeconds;
   }
 
   get publicKey(): string {
@@ -297,11 +286,11 @@ export class StellarChain implements KeeperChain {
   private async buildTx(method: string, args: xdr.ScVal[]) {
     const account = await this.server.getAccount(this.keypair.publicKey());
     return new TransactionBuilder(account, {
-      fee: BASE_FEE,
+      fee: this.feeStroops,
       networkPassphrase: this.networkPassphrase,
     })
       .addOperation(this.contract.call(method, ...args))
-      .setTimeout(30)
+      .setTimeout(this.txTimeoutSeconds)
       .build();
   }
 

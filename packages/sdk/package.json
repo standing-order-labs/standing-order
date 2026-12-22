@@ -1,0 +1,49 @@
+{
+  "name": "@standing-order/sdk",
+  "version": "0.1.0",
+  "description": "Typed TypeScript client for the Standing Order subscription-manager contract",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/cjs/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "npm run build:esm && npm run build:cjs",
+    "build:esm": "tsc -p tsconfig.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'}))\"",
+    "verify:esm": "node ./scripts/verify-esm.mjs",
+    "verify:cjs": "node ./scripts/verify-cjs.cjs",
+    "clean": "rm -rf dist",
+    "generate": "../../scripts/generate-bindings.sh",
+    "example:testnet": "node examples/testnet-quickstart.mjs",
+    "test": "node --test test/errors.test.mjs test/subscribe.test.mjs test/rpc.test.mjs",
+    "docs": "npx --yes --ignore-scripts -p typedoc@0.28.20 -p typescript@5.9.3 typedoc",
+    "pack:release": "node scripts/pack-release.mjs",
+    "check:bindings": "node scripts/check-bindings-freshness.mjs",
+    "example:create-plan": "node examples/create-plan.mjs",
+    "example:subscribe": "node examples/subscribe.mjs",
+    "example:charge": "node examples/charge.mjs",
+    "example:cancel": "node examples/cancel.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0",
+    "buffer": "6.0.3"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

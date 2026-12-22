@@ -27,9 +27,13 @@ pub enum Error {
     PaymentFailed = 8,
     /// The plan is already deactivated.
     PlanAlreadyInactive = 9,
-    /// Contract admin has already been initialized.
-    AdminAlreadyInitialized = 10,
-    /// Contract admin has not been initialized.
+    // Code 10 (`AdminAlreadyInitialized`) was retired when `init_admin` was
+    // replaced by a constructor (breaking change, see CHANGELOG.md). It is
+    // not reused, so old clients that still check for it see a clean miss
+    // rather than a reassigned meaning.
+    /// Contract admin has not been initialized. Unreachable through this
+    /// contract's own API now that the admin is set by the constructor at
+    /// deployment; kept as a defensive check in admin-gated functions.
     AdminNotInitialized = 11,
     /// No pending admin nomination exists.
     NoPendingAdmin = 12,
@@ -61,4 +65,6 @@ pub enum Error {
     NomineeIsMerchant = 24,
     /// The plan or subscription ID counter has reached its maximum value.
     IdExhausted = 25,
+    /// A merchant attempted to subscribe to their own plan.
+    SelfSubscription = 26,
 }

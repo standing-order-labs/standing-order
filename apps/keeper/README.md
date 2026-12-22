@@ -94,6 +94,17 @@ docker logs -f standing-order-keeper
 
 On `SIGINT` or `SIGTERM`, the keeper finishes the charge currently in flight, then exits without starting another charge. A second signal forces immediate exit. `SHUTDOWN_GRACE_SECONDS` (default `30`) bounds graceful shutdown; if it expires, the keeper logs the timeout and exits. Docker kills the container 10 seconds after `docker stop`, so use `docker stop -t 60 standing-order-keeper` to allow a long in-flight charge to finish. Stopping mid-pass is safe: each `charge` is its own transaction, and the next run picks up whatever is still due. The env file uses plain `KEY=value` lines with no quotes, because Docker passes the rest of each line through as-is. The container runs as the unprivileged `node` user and only needs outbound HTTPS to the RPC endpoint.
 
+**Docker Compose.** [`docker-compose.example.yml`](docker-compose.example.yml) runs the same image with the `.env` file in this directory and keeps the state file on a named volume (`keeper-state`, mounted at `/data`, `KEEPER_STATE_PATH=/data/keeper-state.json`), so the cursor survives `docker compose down`, upgrades and rebuilds. A one-shot `state-init` service hands the fresh volume to the `node` user before the keeper starts. Every setting is commented in the file. Use a testnet-only key. From `apps/keeper`:
+
+```bash
+cp docker-compose.example.yml docker-compose.yml
+chmod 600 .env
+docker compose run --rm keeper --once --dry-run   # one pass, sends nothing
+docker compose up -d                              # long-running keeper
+```
+
+`docker compose down --volumes` deletes the state volume, which resets the keeper to a first run (see [Recovery behavior](#recovery-behavior)).
+
 ## Scheduled runs
 
 Instead of a long-running process, you can run one pass (`--once`) on a schedule. Pick an interval no shorter than the time a pass takes. One pass a few minutes apart is plenty for monthly plans, because `charge` stays due until someone calls it.
@@ -103,6 +114,10 @@ Instead of a long-running process, you can run one pass (`--once`) on a schedule
 ```cron
 */5 * * * * docker run --rm --env-file /home/keeper/.config/standing-order-keeper.env standing-order-keeper --once >> /var/log/standing-order-keeper.log 2>&1
 ```
+
+**Kubernetes** CronJob: [`deploy/cronjob.yaml`](deploy/cronjob.yaml) runs `--once` every 5 minutes with `concurrencyPolicy: Forbid`, so two passes never overlap. It includes a Secret for `KEEPER_SECRET` (or create it with `kubectl create secret generic`, as the file's header shows, to keep the key out of git), a ConfigMap for the other settings, and a PersistentVolumeClaim mounted at `/data` for the state file. The pod runs as the non-root `node` user (uid 1000, with `fsGroup` so the volume is writable), with a read-only root filesystem, all capabilities dropped and CPU and memory limits. Push the image to your own registry and set `image:` first. Check the files with `kubectl apply --dry-run=client -f deploy/cronjob.yaml`.
+
+**GitHub Actions** schedule: [`docs/examples/keeper-schedule.yml`](../../docs/examples/keeper-schedule.yml) runs one pass from a fork of this repository, with `KEEPER_SECRET` as a repository secret and the other settings as repository variables. Its header explains the limits: runs at most every 5 minutes and often late, scheduled workflows are disabled after 60 days of repository inactivity, and there is no persistent disk, so the state file is kept in the Actions cache on a best-effort basis. Use only a dedicated testnet key, because anyone who can change the repository's workflows can read the secret.
 
 **systemd** timer, without Docker, from a checkout where `npm ci && npm run build -w apps/keeper` has been run. Keep the configuration in a root-owned `0600` file referenced by `EnvironmentFile=`, so the secret never appears in the unit, the command line or `ps` output:
 
@@ -169,6 +184,10 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `LOG_LEVEL`             | info    | `debug`, `info`, `warn` or `error`. Lower levels are not printed. Any other value stops startup. |
 | `POLL_JITTER_PERCENT`   | 0       | Randomize each sleep by up to this percentage either way (0-50), so keepers started together drift apart. |
 | `FAILURE_THRESHOLD`     | 3       | Consecutive failed charges before a subscription backs off. |
+| `FEE_STROOPS`           | 100     | Fee, in stroops, for every transaction the keeper builds. Raise it on a congested network. |
+| `TX_TIMEOUT_SECONDS`    | 30      | Transaction validity window, in seconds, passed to `setTimeout`. Raise it alongside `FEE_STROOPS` if transactions expire before they confirm. |
+| `OUTCOME_LOG_PATH`      | unset   | Append one JSON line per failed `is_due` check or failed `charge` to this file. Unset: nothing is opened or written. |
+| `OUTCOME_LOG_SIGN`      | false   | Sign each outcome line with `KEEPER_SECRET` so it can be verified offline later. Has no effect if `OUTCOME_LOG_PATH` is unset. |
 
 ### Startup checks
 
@@ -248,6 +267,12 @@ Each RPC call (`latestLedger`, `getEvents`, `isDue`, `charge`, and `subscription
   - **Not retried (permanent)**: Simulation/contract failures (e.g., `PaymentFailed`, `NotDue`, `PlanInactive`), `sendTransaction` returning `ERROR`, on-chain `FAILED` transactions, HTTP `4xx` errors other than `408`/`425`/`429`, JSON-RPC invalid request/params (`-32600`, `-32601`, `-32602`, `-32700`), and unrecognized errors.
 - **Per-subscription isolation**: If `isDue` or `charge` encounters a permanent error or exhausts `RPC_MAX_ATTEMPTS`, the failure is logged and counted, and the keeper continues processing the remaining subscriptions.
 
+## Running more than one keeper
+
+`charge` is permissionless, so nothing stops two keepers from both deciding the same subscription is due and both calling `charge` for it. The first call to actually land advances `next_charge`; the second reverts with the contract's `NotDue` error, because by the time it executes the subscription is no longer due. The keeper detects this specific revert (not just any charge failure) and logs it at `info` level instead of `warn`, and does not count it in `failed` — it is an expected outcome of running more than one keeper, not a sign that anything is broken. Any other charge error (for example `PaymentFailed` from an exhausted allowance) is still logged at `warn` and counted as a failure, exactly as before.
+
+This makes it safe to run multiple keeper instances — on different machines, with different accounts, or on overlapping schedules — as a way to raise availability. Each instance pays its own transaction fees independently; the common case (the loser's `charge` reverts during simulation, before the transaction is ever submitted) costs the loser nothing, though a closer race where both transactions reach the network could still have the losing one charged a fee for a failed submission.
+
 ## Security
 
 Never commit `.env`. The keeper account cannot move subscriber funds except through the contract's `charge`, but treat its secret like any key.
@@ -325,6 +350,38 @@ npm run dev -w apps/keeper -- --reconcile       # rebuild candidates from full s
 npm run dev -w apps/keeper -- --force-backfill  # re-run bootstrap scan
 ```
 
+### Outcome log
+
+By default a failed `is_due` check or failed `charge` only appears in the process log (`log.warn`), which is not durable. Setting `OUTCOME_LOG_PATH` makes the keeper also append one append-only JSON line per failure, so a merchant and a subscriber have something to compare notes against after a dispute:
+
+```bash
+OUTCOME_LOG_PATH=/var/log/standing-order-keeper/outcomes.jsonl npm run dev -w apps/keeper
+```
+
+Each line looks like:
+
+```json
+{"time":"2026-12-19T10:00:00.000Z","subscriptionId":"42","step":"charge","error":"charge failed for 42","ledger":123456}
+```
+
+Set `OUTCOME_LOG_SIGN=true` to also sign each line with `KEEPER_SECRET` (the same key the keeper already uses to sign transactions — no separate key is generated) and embed the signing public key in the line. Verify a log file offline, without network access, at any time:
+
+```bash
+npm run verify-outcome-log -w apps/keeper -- /var/log/standing-order-keeper/outcomes.jsonl
+```
+
+It recomputes each signed line's signature from its own `time`/`subscriptionId`/`step`/`error`/`ledger` fields and reports which lines verify, which fail, and which were written unsigned.
+
+**What a signed record proves:** whoever held the private key for the embedded public key produced that exact line, with those exact field values, at some point. Mutating any field after the fact breaks the signature.
+
+**What it does not prove:**
+
+- That the chain state the keeper claims to have observed (the failure, the ledger) was actually correct at that moment — the keeper is self-reporting what it saw, not citing a chain-verifiable proof.
+- That the operator ran the keeper continuously, or at all — a missing record proves nothing, since nothing stops someone from not running it or from deleting the file (append-only is this tool's own behavior, not something enforced against whoever controls the filesystem).
+- Anything, if `KEEPER_SECRET` itself is compromised: the same key both authorizes charges and signs these records, so a compromised key can forge outcome lines just as easily as it can submit transactions.
+
+See `docs/THREAT_MODEL.md` for how this fits into the project's broader threat model (short version: it is explicitly out of scope for the contract's own guarantees, in the same way the rest of keeper deployment security is).
+
 ### Tests
 
 Run the keeper tests, type check, and build from the repository root:
@@ -335,4 +392,4 @@ npm run typecheck -w apps/keeper
 npm run build -w apps/keeper
 ```
 
-`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, structured `keeper.tick` metrics, the `/healthz` endpoint, transient RPC retries with bounded exponential backoff, retry exhaustion, non-retryable permanent errors, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.
+`apps/keeper/src/keeper.test.ts` uses an in-memory `FakeChain` to cover event ingestion, duplicate events, cancellation, due filtering, dry-run behavior, charge limits, continuation after fake `isDue`/`charge` failures, structured `keeper.tick` metrics, the `/healthz` endpoint, the outcome log, transient RPC retries with bounded exponential backoff, retry exhaustion, non-retryable permanent errors, cursor persistence across restart, gap recovery, bootstrap scanning, and idempotency.

@@ -23,8 +23,8 @@ Each item links to the document, issue or script that covers it, or says **not y
 
 ## Initialization
 
-- [ ] Initialization front-running closed (threat 6, **open**): set the admin in a constructor instead of `init_admin`, [#112](https://github.com/standing-order-labs/standing-order/issues/112)
-- [ ] Until then, `init_admin` and `allow_token` run in the same step as the deployment, as [RELEASING.md](RELEASING.md) step 7 and [`scripts/testnet-setup.sh`](../scripts/testnet-setup.sh) do for testnet. A mainnet version of the setup script: **not yet planned**
+- [x] Initialization front-running closed (threat 6): the constructor sets the admin at deployment, [#112](https://github.com/standing-order-labs/standing-order/issues/112)
+- [ ] `allow_token` run right after the deployment, as [RELEASING.md](RELEASING.md) step 7 and [`scripts/testnet-setup.sh`](../scripts/testnet-setup.sh) do for testnet. A mainnet version of the setup script: **not yet planned**
 - [ ] `get_admin` checked right after deployment and the result recorded with the deployment
 
 ## Token vetting

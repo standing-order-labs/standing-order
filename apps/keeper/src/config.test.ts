@@ -75,16 +75,55 @@ describe("loadConfig", () => {
   });
 
   it("still rejects missing CONTRACT_ID", () => {
-    assert.throws(
-      () => loadConfig(baseEnv({ CONTRACT_ID: "" })),
-      /Missing required environment variable CONTRACT_ID/,
-    );
+    assert.throws(() => loadConfig(baseEnv({ CONTRACT_ID: "" })), /Missing required environment variable CONTRACT_ID/);
   });
 
   it("still rejects missing KEEPER_SECRET", () => {
     assert.throws(
       () => loadConfig(baseEnv({ KEEPER_SECRET: "" })),
       /Missing required environment variable KEEPER_SECRET/,
+    );
+  });
+
+  it("defaults FEE_STROOPS and TX_TIMEOUT_SECONDS when unset", () => {
+    const cfg = loadConfig(baseEnv());
+    assert.equal(cfg.feeStroops, 100);
+    assert.equal(cfg.txTimeoutSeconds, 30);
+  });
+
+  it("accepts valid explicit FEE_STROOPS and TX_TIMEOUT_SECONDS", () => {
+    const cfg = loadConfig(baseEnv({ FEE_STROOPS: "5000", TX_TIMEOUT_SECONDS: "120" }));
+    assert.equal(cfg.feeStroops, 5000);
+    assert.equal(cfg.txTimeoutSeconds, 120);
+  });
+
+  it("rejects a non-positive FEE_STROOPS and names the variable", () => {
+    assert.throws(
+      () => loadConfig(baseEnv({ FEE_STROOPS: "0" })),
+      (err: Error) => {
+        assert.match(err.message, /FEE_STROOPS/);
+        return true;
+      },
+    );
+  });
+
+  it("rejects a non-integer TX_TIMEOUT_SECONDS and names the variable", () => {
+    assert.throws(
+      () => loadConfig(baseEnv({ TX_TIMEOUT_SECONDS: "12.5" })),
+      (err: Error) => {
+        assert.match(err.message, /TX_TIMEOUT_SECONDS/);
+        return true;
+      },
+    );
+  });
+
+  it("rejects a non-numeric FEE_STROOPS and names the variable", () => {
+    assert.throws(
+      () => loadConfig(baseEnv({ FEE_STROOPS: "not-a-number" })),
+      (err: Error) => {
+        assert.match(err.message, /FEE_STROOPS/);
+        return true;
+      },
     );
   });
 
@@ -127,10 +166,7 @@ describe("loadConfig", () => {
     assert.equal(cfg.rpcRetryBaseDelayMs, 200);
     assert.equal(cfg.rpcRetryMaxDelayMs, 2000);
 
-    assert.throws(
-      () => loadConfig(baseEnv({ RPC_MAX_ATTEMPTS: "0" })),
-      /RPC_MAX_ATTEMPTS must be a positive integer/,
-    );
+    assert.throws(() => loadConfig(baseEnv({ RPC_MAX_ATTEMPTS: "0" })), /RPC_MAX_ATTEMPTS must be a positive integer/);
     assert.throws(
       () =>
         loadConfig(
@@ -193,11 +229,14 @@ describe("loadConfig: POLL_JITTER_PERCENT and FAILURE_THRESHOLD", () => {
   it("accepts 0-50 jitter and rejects anything else as a ConfigError", () => {
     assert.equal(loadConfig(baseEnv({ POLL_JITTER_PERCENT: "50" })).pollJitterPercent, 50);
     for (const bad of ["51", "-1", "12.5", "lots"]) {
-      assert.throws(() => loadConfig(baseEnv({ POLL_JITTER_PERCENT: bad })), (err: unknown) => {
-        assert.ok(err instanceof ConfigError);
-        assert.match(err.message, /POLL_JITTER_PERCENT must be an integer from 0 to 50/);
-        return true;
-      });
+      assert.throws(
+        () => loadConfig(baseEnv({ POLL_JITTER_PERCENT: bad })),
+        (err: unknown) => {
+          assert.ok(err instanceof ConfigError);
+          assert.match(err.message, /POLL_JITTER_PERCENT must be an integer from 0 to 50/);
+          return true;
+        },
+      );
     }
   });
 

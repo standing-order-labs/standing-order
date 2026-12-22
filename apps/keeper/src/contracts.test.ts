@@ -28,7 +28,10 @@ function env(over: Record<string, string | undefined>): NodeJS.ProcessEnv {
 type Line = { level: string; msg: string; fields: Record<string, unknown> };
 function recorder(): Logger & { lines: Line[] } {
   const lines: Line[] = [];
-  const at = (level: string) => (msg: string, fields: Record<string, unknown> = {}) => void lines.push({ level, msg, fields });
+  const at =
+    (level: string) =>
+    (msg: string, fields: Record<string, unknown> = {}) =>
+      void lines.push({ level, msg, fields });
   return { lines, debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
 }
 
@@ -75,10 +78,16 @@ describe("CONTRACT_IDS configuration", () => {
   });
 
   it("rejects an invalid entry, a duplicate, an empty list, both variables, and neither", () => {
-    assert.throws(() => contractIdsFromEnv({ CONTRACT_IDS: `${A},not-a-contract` }), /not-a-contract is not a valid CONTRACT_IDS entry/);
+    assert.throws(
+      () => contractIdsFromEnv({ CONTRACT_IDS: `${A},not-a-contract` }),
+      /not-a-contract is not a valid CONTRACT_IDS entry/,
+    );
     assert.throws(() => contractIdsFromEnv({ CONTRACT_IDS: `${A},${A}` }), /lists C\w+ more than once/);
     assert.throws(() => contractIdsFromEnv({ CONTRACT_IDS: " , " }), /lists no contract ids/);
-    assert.throws(() => contractIdsFromEnv({ CONTRACT_IDS: A, CONTRACT_ID: B }), /either CONTRACT_ID or CONTRACT_IDS, not both/);
+    assert.throws(
+      () => contractIdsFromEnv({ CONTRACT_IDS: A, CONTRACT_ID: B }),
+      /either CONTRACT_ID or CONTRACT_IDS, not both/,
+    );
     assert.throws(() => contractIdsFromEnv({}), /Missing required environment variable CONTRACT_ID/);
   });
 });
@@ -102,7 +111,11 @@ describe("one keeper process, several contracts", () => {
       await writeFile(statePathFor(base, A, true), JSON.stringify({ cursor: 5, lastEventId: null, candidates: ["1"] }));
       const log = recorder();
       const runners = await openContracts([A, B], base, true, () => fakeChain(), log);
-      assert.deepEqual(runners.map((r) => r.state.cursor), [5, -1], "A resumes its cursor, B starts fresh");
+      assert.deepEqual(
+        runners.map((r) => r.state.cursor),
+        [5, -1],
+        "A resumes its cursor, B starts fresh",
+      );
 
       await runPass(runners, { maxChargesPerTick: 5, dryRun: false }, { gapWindow: 1_000 });
 
@@ -114,24 +127,43 @@ describe("one keeper process, several contracts", () => {
   });
 
   it("a failing contract does not stop the others, and every log line names its contract", async () => {
-    const chains: Record<string, ReturnType<typeof fakeChain>> = { [A]: fakeChain(), [B]: fakeChain({ fail: true }), [C]: fakeChain() };
+    const chains: Record<string, ReturnType<typeof fakeChain>> = {
+      [A]: fakeChain(),
+      [B]: fakeChain({ fail: true }),
+      [C]: fakeChain(),
+    };
     const log = recorder();
     const runners = await openContracts([A, B, C], "unused.json", true, (id) => chains[id]!, log, {
       load: async () => ({ ...emptyState(), cursor: 1, lastEventId: null, candidates: ["9"] }),
     });
     const saved: string[] = [];
 
-    const results = await runPass(runners, { maxChargesPerTick: 5, dryRun: false }, { gapWindow: 1_000 }, {
-      save: async (path) => void saved.push(path),
-    });
+    const results = await runPass(
+      runners,
+      { maxChargesPerTick: 5, dryRun: false },
+      { gapWindow: 1_000 },
+      {
+        save: async (path) => void saved.push(path),
+      },
+    );
 
-    assert.deepEqual(results.map((r) => [r.contractId, r.ok]), [[A, true], [B, false], [C, true]]);
+    assert.deepEqual(
+      results.map((r) => [r.contractId, r.ok]),
+      [
+        [A, true],
+        [B, false],
+        [C, true],
+      ],
+    );
     assert.deepEqual(chains[A]!.charged, [9n]);
     assert.deepEqual(chains[C]!.charged, [9n], "the contract after the failing one still ran");
     assert.deepEqual(saved, [statePathFor("unused.json", A, true), statePathFor("unused.json", C, true)]);
     const failed = log.lines.find((l) => l.msg === "tick failed")!;
     assert.deepEqual(failed.fields, { contract: B, error: "RPC unavailable" });
-    assert.ok(log.lines.every((l) => l.fields["contract"]), "every line is tagged with its contract");
+    assert.ok(
+      log.lines.every((l) => l.fields["contract"]),
+      "every line is tagged with its contract",
+    );
   });
 
   it("a contract whose state file cannot be loaded is skipped, the rest run", async () => {
@@ -142,7 +174,10 @@ describe("one keeper process, several contracts", () => {
         return { ...emptyState(), cursor: -1, lastEventId: null, candidates: [] };
       },
     });
-    assert.deepEqual(runners.map((r) => r.contractId), [B]);
+    assert.deepEqual(
+      runners.map((r) => r.contractId),
+      [B],
+    );
     assert.equal(log.lines[0]!.msg, "contract skipped: cannot load its state");
     assert.equal(log.lines[0]!.fields["contract"], A);
   });
@@ -172,7 +207,10 @@ describe("one keeper process, several contracts", () => {
       load: async () => ({ ...emptyState(), cursor: 1, lastEventId: null, candidates: [] }),
     });
     await reconcileAll(runners, { save: async () => undefined });
-    assert.deepEqual(runners.map((r) => r.state.candidates), [[], ["1", "2"]]);
+    assert.deepEqual(
+      runners.map((r) => r.state.candidates),
+      [[], ["1", "2"]],
+    );
     assert.ok(log.lines.some((l) => l.msg === "reconcile failed" && l.fields["contract"] === A));
   });
 });

@@ -24,9 +24,8 @@ fn setup(env: &Env) -> Ctx<'_> {
     let token = env
         .register_stellar_asset_contract_v2(Address::generate(env))
         .address();
-    let contract_id = env.register(SubscriptionManager, ());
+    let contract_id = env.register(SubscriptionManager, (Address::generate(env),));
     let client = SubscriptionManagerClient::new(env, &contract_id);
-    client.init_admin(&Address::generate(env));
     client.allow_token(&token);
     let merchant = Address::generate(env);
     let plan = client.create_plan(&merchant, &token, &PRICE, &PERIOD);
