@@ -1,11 +1,10 @@
 name: PR guard
 
-# pull_request_target runs the workflow and script from the default branch, so a pull
-# request cannot edit its own check, and runs without waiting for workflow approval.
-# It is safe here because the guard job has a read-only token, uses no secrets, and only
-# reads the pull request as git data. Never check out or run pull request code in that job.
+# GitHub blocks pull_request_target on public repositories by default, so this uses pull_request.
+# The script comes from the default branch, but this workflow file comes from the pull request:
+# review any change to it by hand. The job only reads the pull request as git data.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
