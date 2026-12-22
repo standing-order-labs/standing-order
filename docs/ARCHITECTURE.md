@@ -261,14 +261,14 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 
 ## Error codes
 
-The contract returns the following error codes. The canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](../contracts/subscription-manager/src/errors.rs).
+The contract returns the following error codes. The canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](../contracts/subscription-manager/src/errors.rs). Every code is reachable through the public API: `error_coverage::every_error_variant_is_reachable_through_the_public_api` in `test.rs` triggers each one, and `the_variant_list_matches_errors_rs_and_the_architecture_doc` fails if this table and `errors.rs` disagree.
 
 | Code | Name                      | When it is returned                                            |
 | ---- | ------------------------- | -------------------------------------------------------------- |
 | 1    | `InvalidAmount`           | Plan amount is zero or negative                                |
 | 2    | `InvalidPeriod`           | Plan period is shorter than `MIN_PERIOD_SECS` or longer than `MAX_PERIOD_SECS` |
 | 3    | `PlanNotFound`            | No plan exists for the given id                                |
-| 4    | `PlanInactive`            | Plan was deactivated by its merchant (also returned by `nominate_merchant` and `accept_merchant`) |
+| 4    | `PlanInactive`            | Plan was deactivated by its merchant: returned by `subscribe`, `subscribe_with_approval`, `charge`, `set_max_subscribers`, `set_trial_period`, `nominate_merchant` and `accept_merchant` |
 | 5    | `SubscriptionNotFound`    | No subscription exists for the given id                        |
 | 6    | `SubscriptionNotActive`   | Subscription has already been cancelled                        |
 | 7    | `NotDue`                  | Next charge timestamp has not been reached                     |
@@ -277,7 +277,7 @@ The contract returns the following error codes. The canonical definitions live i
 | 10   | `AdminAlreadyInitialized` | `init_admin` called after admin was already set                |
 | 11   | `AdminNotInitialized`     | Admin-only operation called before `init_admin`                |
 | 12   | `NoPendingAdmin`          | `accept_admin` called with no nominated pending admin          |
-| 13   | `ContractPaused`          | `create_plan`, `subscribe`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
+| 13   | `ContractPaused`          | `create_plan`, `subscribe`, `subscribe_with_approval`, `charge`, `nominate_merchant` or `accept_merchant` called while paused |
 | 14   | `AlreadyPaused`           | `pause` called while contract is already paused                |
 | 15   | `NotPaused`               | `unpause` called while contract is not paused                  |
 | 16   | `PlanFull`                | `subscribe` when the plan already has `max_subscribers` active subscriptions |
@@ -289,7 +289,24 @@ The contract returns the following error codes. The canonical definitions live i
 | 22   | `SubscriberMismatch`      | A `cancel_many` list contains a subscription that belongs to another subscriber |
 | 23   | `NoPendingMerchant`       | `accept_merchant` or `cancel_merchant_nomination` on a plan with no pending transfer |
 | 24   | `NomineeIsMerchant`       | `nominate_merchant` named the plan's current merchant          |
-| 25   | `SelfSubscription`        | Merchant attempted to subscribe to their own plan              |
+| 25   | `IdExhausted`             | Plan or subscription ID counter cannot be incremented          |
+| 26   | `SelfSubscription`        | Merchant attempted to subscribe to their own plan              |
+
+## Contract panic-path review
+
+Review scope: every Rust source file in `contracts/subscription-manager/src`.
+No production `unwrap`, `expect`, `panic!`, or direct-indexing paths remain.
+The test module has one deliberate panic that models an external hostile token
+aborting its `transfer_from`; the contract catches the failed token invocation
+as `PaymentFailed`, so this test-only panic is required to exercise rollback.
+
+| Location | Construct | Decision |
+| -------- | --------- | -------- |
+| `test.rs`, hostile-token `transfer_from` | `panic!` | Retained: deliberate external-contract abort simulation in a test. |
+| `test.rs`, authorization assertions | Direct `auths[0]` indexing | Replaced with optional `first()` checks, which fail as assertions rather than indexing panics. |
+| `test.rs`, cancel-many fixtures | `get_unchecked` | Replaced with safe `get` defaults; fixtures construct the expected number of ids. |
+| `storage.rs`, missing-value reads | `unwrap_or` / `unwrap_or_else` | Retained: these are non-panicking defaults for absent counters, flags, and indexes, not `unwrap()` calls. |
+| `storage.rs`, ID allocation | unchecked `+ 1` | Replaced with `checked_add` and typed `IdExhausted` error (code 25); regression tests cover plan and subscription counters. |
 
 ## Security considerations
 

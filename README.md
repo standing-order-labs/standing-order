@@ -49,7 +49,7 @@ Merchant                    Subscriber                 Keeper (anyone)
    |                         | cancel(sub_id) at any time    |
 ```
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md).
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md). To exercise the live testnet contract yourself, step by step, see [`docs/TESTNET_WALKTHROUGH.md`](docs/TESTNET_WALKTHROUGH.md).
 
 ## Contract API (`subscription-manager`)
 
@@ -130,11 +130,14 @@ stellar keys generate deployer --network testnet --fund
 ./scripts/deploy.sh subscription-manager testnet deployer
 ```
 
+To call the contract from TypeScript, use [`@standing-order/sdk`](packages/sdk/README.md): a typed client generated from the testnet deployment, with a create-a-plan-and-subscribe example.
+
 ## Repository layout
 
 ```text
 contracts/subscription-manager/   Soroban contract (lib, types, storage, events, tests)
 docs/                             Architecture, roadmap, deployment records, issue backlog
+packages/sdk/                     @standing-order/sdk: TypeScript client generated from the contract
 scripts/                          build / test / deploy helpers
 .github/                          CI, issue + PR templates, Dependabot
 ```
@@ -144,7 +147,7 @@ scripts/                          build / test / deploy helpers
 | Repository                | Purpose                                                  | Status  |
 | ------------------------- | -------------------------------------------------------- | ------- |
 | `standing-order`          | Soroban contracts (this repo)                            | Active  |
-| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | Planned |
+| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | In this repo as [`packages/sdk`](packages/sdk/README.md) |
 | `standing-order-keeper`   | Keeper bot that scans subscriptions and calls `charge`   | Planned |
 | `standing-order-app`      | Next.js demo with Freighter on testnet                   | In progress |
 

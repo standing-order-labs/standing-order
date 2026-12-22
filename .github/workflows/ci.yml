@@ -51,3 +51,26 @@ jobs:
           stellar --version
       - name: Build WASM
         run: stellar contract build --package subscription-manager
+      - name: Optimize WASM
+        run: |
+          stellar contract optimize --wasm target/wasm32v1-none/release/subscription_manager.wasm
+      - name: Check WASM size budget
+        env:
+          # See "WASM size budget" in CONTRIBUTING.md for how this number was
+          # chosen and how to raise it if a change legitimately needs to.
+          WASM_SIZE_BUDGET_BYTES: "35840"
+        run: |
+          WASM_PATH="target/wasm32v1-none/release/subscription_manager.optimized.wasm"
+          MEASURED_BYTES="$(stat -c%s "$WASM_PATH")"
+          {
+            echo "### subscription-manager WASM size"
+            echo
+            echo "| Measured | Budget |"
+            echo "| -------- | ------ |"
+            echo "| ${MEASURED_BYTES} bytes | ${WASM_SIZE_BUDGET_BYTES} bytes |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "measured ${MEASURED_BYTES} bytes, budget ${WASM_SIZE_BUDGET_BYTES} bytes"
+          if [ "$MEASURED_BYTES" -gt "$WASM_SIZE_BUDGET_BYTES" ]; then
+            echo "::error::optimized subscription-manager.wasm is ${MEASURED_BYTES} bytes, exceeding the ${WASM_SIZE_BUDGET_BYTES} byte budget documented in CONTRIBUTING.md" >&2
+            exit 1
+          fi

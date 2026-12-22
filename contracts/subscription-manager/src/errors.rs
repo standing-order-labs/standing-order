@@ -59,6 +59,8 @@ pub enum Error {
     NoPendingMerchant = 23,
     /// `nominate_merchant` named the plan's current merchant.
     NomineeIsMerchant = 24,
+    /// The plan or subscription ID counter has reached its maximum value.
+    IdExhausted = 25,
     /// A merchant attempted to subscribe to their own plan.
-    SelfSubscription = 25,
+    SelfSubscription = 26,
 }
