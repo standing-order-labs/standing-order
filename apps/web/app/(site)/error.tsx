@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { SiteFooter } from "../components/SiteFooter";
-import { StatusBanner } from "../components/StatusBanner";
-import { getSiteConfig } from "../lib/config";
+import { SiteFooter } from "../../components/SiteFooter";
+import { StatusBanner } from "../../components/StatusBanner";
+import { getSiteConfig } from "../../lib/config";
+import { defaultLocale, getMessages } from "../../lib/i18n";
 
 export default function ErrorPage({
   reset,
@@ -12,10 +13,11 @@ export default function ErrorPage({
   reset: () => void;
 }) {
   const config = getSiteConfig();
+  const messages = getMessages(defaultLocale);
 
   return (
     <>
-      <StatusBanner />
+      <StatusBanner text={messages.banner.text} />
       <main>
         <h1>Something went wrong</h1>
         <p>An unexpected error interrupted this page. No on-chain actions were submitted.</p>
@@ -30,7 +32,7 @@ export default function ErrorPage({
           </div>
         </section>
       </main>
-      <SiteFooter config={config} />
+      <SiteFooter config={config} messages={messages.footer} />
     </>
   );
 }
