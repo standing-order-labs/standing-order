@@ -28,6 +28,11 @@ export interface TickOptions {
   backfillWindow?: number;
   /** Override the gap window (for tests). */
   gapWindow?: number;
+  /**
+   * Called once per checked subscription: `ok` when is_due (and charge, if
+   * due) succeeded, otherwise the error. Used by the failure alerts.
+   */
+  onOutcome?: (subId: bigint, outcome: { ok: true } | { ok: false; error: unknown }) => void;
 }
 
 /**
@@ -69,9 +74,11 @@ export async function tick(
     } catch (err) {
       result.failed++;
       log.warn("is_due check failed", { subId, error: errorMessage(err) });
+      opts.onOutcome?.(subId, { ok: false, error: err });
       continue;
     }
     if (!due) {
+      opts.onOutcome?.(subId, { ok: true });
       continue;
     }
     result.due++;
@@ -85,9 +92,11 @@ export async function tick(
       const hash = await chain.charge(subId);
       result.charged++;
       log.info("charged subscription", { subId, hash });
+      opts.onOutcome?.(subId, { ok: true });
     } catch (err) {
       result.failed++;
       log.warn("charge failed", { subId, error: errorMessage(err) });
+      opts.onOutcome?.(subId, { ok: false, error: err });
     }
   }
 
