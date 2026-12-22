@@ -43,6 +43,7 @@ class FakeChain implements KeeperChain {
   due = new Set<string>();
   failIsDue = new Set<string>();
   failCharge = new Set<string>();
+  failChargeWithNotDue = new Set<string>();
   isDueCalls: string[] = [];
   chargeCalls: string[] = [];
   charged: string[] = [];
@@ -72,6 +73,14 @@ class FakeChain implements KeeperChain {
   async charge(subId: bigint): Promise<string> {
     const id = subId.toString();
     this.chargeCalls.push(id);
+    if (this.failChargeWithNotDue.has(id)) {
+      // Shape of the thrown error when the contract reverts with
+      // `Error::NotDue` (code 7), as surfaced by `prepareTransaction`'s
+      // simulation failure.
+      throw new Error(
+        `Transaction simulation failed: "HostError: Error(Contract, #7)\n\nEvent log (newest first):\n   0: [Diagnostic Event] ..."`,
+      );
+    }
     if (this.failCharge.has(id)) {
       throw new Error(`charge failed for ${id}`);
     }
@@ -245,6 +254,61 @@ describe("keeper tick charging", () => {
     assert.deepEqual(chain.isDueCalls, ["1", "2", "3", "4", "5"]);
     assert.deepEqual(chain.chargeCalls, ["1", "3", "4", "5"]);
     assert.deepEqual(chain.charged, ["1", "4", "5"]);
+  });
+
+  it("does not count a NotDue charge revert as a failure", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due = new Set(["1", "2"]);
+    // Simulates another keeper having already charged subscription "1"
+    // between this keeper's `isDue` check and its `charge` call.
+    chain.failChargeWithNotDue.add("1");
+    const state: KeeperState = {
+      ...emptyState(),
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2"],
+    };
+
+    const result = await tick(chain, state, mkCfg(), silent);
+
+    assert.deepEqual(result, {
+      checked: 2,
+      due: 2,
+      charged: 1,
+      failed: 0,
+      skipped: 0,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.chargeCalls, ["1", "2"]);
+    assert.deepEqual(chain.charged, ["2"]);
+  });
+
+  it("still counts a non-NotDue charge revert as a failure", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due = new Set(["1"]);
+    chain.failCharge.add("1");
+    const state: KeeperState = {
+      ...emptyState(),
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1"],
+    };
+
+    const result = await tick(chain, state, mkCfg(), silent);
+
+    assert.deepEqual(result, {
+      checked: 1,
+      due: 1,
+      charged: 0,
+      failed: 1,
+      skipped: 0,
+      events: 0,
+      cursor: 100,
+    });
+    assert.deepEqual(chain.charged, []);
   });
 
   it("finishes an in-flight charge and does not start another after shutdown", async () => {

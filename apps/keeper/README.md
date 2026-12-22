@@ -169,6 +169,8 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `LOG_LEVEL`             | info    | `debug`, `info`, `warn` or `error`. Lower levels are not printed. Any other value stops startup. |
 | `POLL_JITTER_PERCENT`   | 0       | Randomize each sleep by up to this percentage either way (0-50), so keepers started together drift apart. |
 | `FAILURE_THRESHOLD`     | 3       | Consecutive failed charges before a subscription backs off. |
+| `FEE_STROOPS`           | 100     | Fee, in stroops, for every transaction the keeper builds. Raise it on a congested network. |
+| `TX_TIMEOUT_SECONDS`    | 30      | Transaction validity window, in seconds, passed to `setTimeout`. Raise it alongside `FEE_STROOPS` if transactions expire before they confirm. |
 
 ### Startup checks
 
@@ -247,6 +249,12 @@ Each RPC call (`latestLedger`, `getEvents`, `isDue`, `charge`, and `subscription
   - **Retried (transient)**: Network/socket errors (`ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`, `ENOTFOUND`, `EAI_AGAIN`, fetch/abort timeouts), HTTP `408`/`425`/`429`/`5xx`, JSON-RPC internal/server errors (`-32603`, `-32000..-32099`), `sendTransaction` returning `TRY_AGAIN_LATER`, and transaction confirmation timeouts.
   - **Not retried (permanent)**: Simulation/contract failures (e.g., `PaymentFailed`, `NotDue`, `PlanInactive`), `sendTransaction` returning `ERROR`, on-chain `FAILED` transactions, HTTP `4xx` errors other than `408`/`425`/`429`, JSON-RPC invalid request/params (`-32600`, `-32601`, `-32602`, `-32700`), and unrecognized errors.
 - **Per-subscription isolation**: If `isDue` or `charge` encounters a permanent error or exhausts `RPC_MAX_ATTEMPTS`, the failure is logged and counted, and the keeper continues processing the remaining subscriptions.
+
+## Running more than one keeper
+
+`charge` is permissionless, so nothing stops two keepers from both deciding the same subscription is due and both calling `charge` for it. The first call to actually land advances `next_charge`; the second reverts with the contract's `NotDue` error, because by the time it executes the subscription is no longer due. The keeper detects this specific revert (not just any charge failure) and logs it at `info` level instead of `warn`, and does not count it in `failed` — it is an expected outcome of running more than one keeper, not a sign that anything is broken. Any other charge error (for example `PaymentFailed` from an exhausted allowance) is still logged at `warn` and counted as a failure, exactly as before.
+
+This makes it safe to run multiple keeper instances — on different machines, with different accounts, or on overlapping schedules — as a way to raise availability. Each instance pays its own transaction fees independently; the common case (the loser's `charge` reverts during simulation, before the transaction is ever submitted) costs the loser nothing, though a closer race where both transactions reach the network could still have the losing one charged a fee for a failed submission.
 
 ## Security
 

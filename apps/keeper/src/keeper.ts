@@ -10,7 +10,7 @@ import type { Logger } from "./logger.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
 import { backoffTicks } from "./policy.js";
-import { errorMessage, sleep } from "./util.js";
+import { errorMessage, isNotDueError, sleep } from "./util.js";
 
 export interface TickResult {
   checked: number;
@@ -232,6 +232,15 @@ export async function tick(
       log.info("charged subscription", { subId, hash });
       opts.onOutcome?.(subId, { ok: true });
     } catch (err) {
+      if (isNotDueError(err)) {
+        // Another keeper (or this one, in a previous pass) already charged
+        // this subscription between our `isDue` check and this `charge`
+        // call. Expected when running more than one keeper; not a failure.
+        log.info("charge was not due (another keeper won the race)", { subId });
+        delete state.failures[idStr];
+        opts.onOutcome?.(subId, { ok: true });
+        continue;
+      }
       result.failed++;
       const count = (state.failures[idStr]?.count ?? 0) + 1;
       const skip = backoffTicks(count, threshold, capTicks);

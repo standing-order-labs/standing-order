@@ -1,5 +1,4 @@
 import {
-  BASE_FEE,
   Contract,
   Keypair,
   TransactionBuilder,
@@ -277,6 +276,8 @@ export class StellarChain implements KeeperChain {
   private readonly contract: Contract;
   private readonly networkPassphrase: string;
   private readonly contractId: string;
+  private readonly feeStroops: string;
+  private readonly txTimeoutSeconds: number;
   private readonly confirmAttempts: number;
   private readonly wait: () => Promise<void>;
 
@@ -288,6 +289,8 @@ export class StellarChain implements KeeperChain {
     this.contract = new Contract(cfg.contractId);
     this.contractId = cfg.contractId;
     this.networkPassphrase = cfg.networkPassphrase;
+    this.feeStroops = String(cfg.feeStroops);
+    this.txTimeoutSeconds = cfg.txTimeoutSeconds;
   }
 
   get publicKey(): string {
@@ -297,11 +300,11 @@ export class StellarChain implements KeeperChain {
   private async buildTx(method: string, args: xdr.ScVal[]) {
     const account = await this.server.getAccount(this.keypair.publicKey());
     return new TransactionBuilder(account, {
-      fee: BASE_FEE,
+      fee: this.feeStroops,
       networkPassphrase: this.networkPassphrase,
     })
       .addOperation(this.contract.call(method, ...args))
-      .setTimeout(30)
+      .setTimeout(this.txTimeoutSeconds)
       .build();
   }
 
