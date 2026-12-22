@@ -16,7 +16,7 @@ export const ContractErrorCode = {
   NotDue: 7,
   PaymentFailed: 8,
   PlanAlreadyInactive: 9,
-  AdminAlreadyInitialized: 10,
+  // 10 (AdminAlreadyInitialized) is retired and never reused.
   AdminNotInitialized: 11,
   NoPendingAdmin: 12,
   ContractPaused: 13,
@@ -31,6 +31,8 @@ export const ContractErrorCode = {
   SubscriberMismatch: 22,
   NoPendingMerchant: 23,
   NomineeIsMerchant: 24,
+  IdExhausted: 25,
+  SelfSubscription: 26,
 } as const;
 
 export type ContractErrorName = keyof typeof ContractErrorCode;
