@@ -11,7 +11,8 @@ Standing Order is an open-source Soroban contract that fills that gap: merchants
 
 > **Status:** `v0.2.0` is a hardened testnet release, not production software. It has **not been audited**. Do not use it with real funds.
 
-**Live on testnet:** contract `CC35ZGUDYXYVX3JLP4WK5SS4WTTY45ZLI6V53YY7DFOTJACCK5BTN56D` (details in [`docs/deployments/testnet.md`](docs/deployments/testnet.md)).
+**Live on testnet:** contract `CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4` (details in [`docs/deployments/testnet.md`](docs/deployments/testnet.md)).
+**Live demo:** <https://standing-order-six.vercel.app/>
 
 ## Why it matters
 
@@ -34,12 +35,13 @@ Other recurring-payment and streaming projects exist in the Stellar ecosystem. S
 
 ## How it works
 
-```
+```text
 Merchant                    Subscriber                 Keeper (anyone)
    |  create_plan(token, amount, period)                     |
    |------------------------>|                               |
-   |                         | token.approve(contract, ...)  |
-   |                         | subscribe(plan_id)  -> pays period 1 directly to merchant
+   |                         | subscribe_with_approval(plan_id, allowance, expiry)
+   |                         |   -> approves future charges and pays period 1
+   |                         | (or approve(contract, ...) then subscribe(plan_id))
    |                         |                               |
    |                         |        (one period later)     |
    |                         |                               | charge(sub_id)
@@ -47,13 +49,13 @@ Merchant                    Subscriber                 Keeper (anyone)
    |                         | cancel(sub_id) at any time    |
 ```
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. The full [`docs/API.md`](docs/API.md) reference documents every public function with its caller, parameters, errors and events. A developer integrating against a live deployment should start with [`docs/INTEGRATION.md`](docs/INTEGRATION.md) instead, which walks through creating a plan, subscribing, running a keeper, and cancelling. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md). To exercise the live testnet contract yourself, step by step, see [`docs/TESTNET_WALKTHROUGH.md`](docs/TESTNET_WALKTHROUGH.md).
 
 ## Contract API (`subscription-manager`)
 
 | Function          | Caller     | Description                                                       |
 | ----------------- | ---------- | ----------------------------------------------------------------- |
-| `init_admin` | initial admin | Set the contract admin once. |
+| `__constructor` | deployer, initial admin | Set the contract admin, once, at deployment. |
 | `nominate_admin` | current admin | Nominate a new admin in a two-step transfer. |
 | `accept_admin` | pending admin | Accept a pending admin nomination and clear the pending role. |
 | `pause` | current admin | Pause plan creation, subscriptions, and charges. |
@@ -64,25 +66,52 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authoriza
 | `set_max_subscribers` | merchant | Set or remove a plan's active-subscription cap. |
 | `deactivate_plan` | merchant | Stop new subscriptions and further charges on a plan. |
 | `set_trial_period` | merchant | Set or remove the free-trial period for new subscribers. |
+| `nominate_merchant` | merchant | Nominate a new merchant for a plan (step 1 of a two-step transfer). |
+| `cancel_merchant_nomination` | merchant | Withdraw a pending plan transfer. |
+| `accept_merchant` | nominee | Accept a plan; later charges and new subscriptions pay the new merchant. |
 | `subscribe` | subscriber | Enroll in a plan; pay the first period or start a free trial. Returns `sub_id`. |
+| `subscribe_with_approval` | subscriber | Grant a bounded allowance for future charges and enroll under one authorization. |
 | `cancel` | subscriber | Cancel an active subscription. |
+| `cancel_many` | subscriber | Cancel up to 25 of your subscriptions in one transaction, all or nothing. |
 | `charge` | anyone | Pull the next payment once due. Missed periods are skipped. |
 | `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
 | `get_plan` | anyone | Read a plan by `plan_id`. |
 | `get_subscription` | anyone | Read a subscription by `sub_id`. |
+| `get_subscription_status` | anyone | Read whether a subscription is active, due, cancelled, or paused. |
 | `plan_count` | anyone | Return the number of plans created. |
 | `subscription_count` | anyone | Return the number of subscriptions created. |
 | `active_subscriber_count` | anyone | Return the active-subscriber count for a plan. |
 | `list_subscriptions` | anyone | Page subscription ids for a subscriber in creation order. |
-| `list_plans` | anyone | Page plan ids for a merchant in creation order. |
+| `list_plans` | anyone | Page plan ids for a merchant in the order they were created or received. |
 | `is_due` | anyone | Check whether a subscription passes the time and status checks for `charge`. |
 | `get_admin` | anyone | Read the current admin, if initialized. |
 | `get_pending_admin` | anyone | Read the pending admin nomination, if present. |
+| `get_pending_merchant` | anyone | Read a plan's pending merchant nomination, if present. |
 | `is_paused` | anyone | Return whether the contract is paused. |
 | `is_token_allowed` | anyone | Check whether a token is on the allow-list. |
 | `version` | anyone | Return the contract ABI version. |
 
-Errors are listed in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
+Errors are listed in the [error codes table](docs/ARCHITECTURE.md#error-codes); the canonical definitions live in [`contracts/subscription-manager/src/errors.rs`](contracts/subscription-manager/src/errors.rs).
+
+### One-signature subscription
+
+Clients can approve the bounded allowance needed for future `charge` calls and
+subscribe in one signed invocation:
+
+```rust
+let sub_id = client.subscribe_with_approval(
+    &subscriber,
+    &plan_id,
+    &future_allowance,
+    &live_until_ledger,
+);
+```
+
+`future_allowance` is in the token's smallest unit and covers only later
+charges—the first period is paid directly during subscription. Choose an
+absolute `live_until_ledger` that ends after the intended subscription window.
+Do not grant an unlimited allowance. The existing separate `approve` then
+`subscribe` flow remains available.
 
 ## Quickstart
 
@@ -101,11 +130,14 @@ stellar keys generate deployer --network testnet --fund
 ./scripts/deploy.sh subscription-manager testnet deployer
 ```
 
+To call the contract from TypeScript, use [`@standing-order/sdk`](packages/sdk/README.md): a typed client generated from the testnet deployment, with a create-a-plan-and-subscribe example.
+
 ## Repository layout
 
-```
+```text
 contracts/subscription-manager/   Soroban contract (lib, types, storage, events, tests)
 docs/                             Architecture, roadmap, deployment records, issue backlog
+packages/sdk/                     @standing-order/sdk: TypeScript client generated from the contract
 scripts/                          build / test / deploy helpers
 .github/                          CI, issue + PR templates, Dependabot
 ```
@@ -115,9 +147,9 @@ scripts/                          build / test / deploy helpers
 | Repository                | Purpose                                                  | Status  |
 | ------------------------- | -------------------------------------------------------- | ------- |
 | `standing-order`          | Soroban contracts (this repo)                            | Active  |
-| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | Planned |
+| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | In this repo as [`packages/sdk`](packages/sdk/README.md) |
 | `standing-order-keeper`   | Keeper bot that scans subscriptions and calls `charge`   | Planned |
-| `standing-order-app`      | Next.js demo with Freighter on testnet                   | Planned |
+| `standing-order-app`      | Next.js demo with Freighter on testnet                   | In progress |
 
 ## Roadmap
 
@@ -127,8 +159,7 @@ Short version: v0.1 base contract, v0.2 hardening and fuzzing, v0.3 TypeScript S
 
 Contributions are welcome. New contributors should begin with the
 [contributor workflow guide](docs/CONTRIBUTING_GUIDE.md), then read
-[`CONTRIBUTING.md`](CONTRIBUTING.md) before claiming an issue. A curated
-backlog lives in [`docs/ISSUES_BACKLOG.md`](docs/ISSUES_BACKLOG.md). Please
+[`CONTRIBUTING.md`](CONTRIBUTING.md) before claiming an issue. Please
 report security issues privately as described in [`SECURITY.md`](SECURITY.md).
 
 ## License

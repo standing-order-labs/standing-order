@@ -1,0 +1,41 @@
+name: Scoped task
+description: A well-defined piece of work with acceptance criteria
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Why this matters and which part of the project it touches.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Requirements and context
+      description: Acceptance criteria a reviewer can verify.
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: textarea
+    id: execution
+    attributes:
+      label: Suggested execution
+      description: Files likely to change and the steps you would take.
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: Test and commit
+      description: Commands to run and an example commit message.
+  - type: dropdown
+    id: complexity
+    attributes:
+      label: Complexity you expect
+      description: See docs/ISSUE_GUIDELINES.md. Maintainers set the final label.
+      options:
+        - Trivial
+        - Medium
+        - High
+    validations:
+      required: true

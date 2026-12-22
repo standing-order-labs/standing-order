@@ -18,6 +18,11 @@ if [ ! -f "$WASM" ]; then
   exit 1
 fi
 
-ID=$(stellar contract deploy --wasm "$WASM" --source-account "$SOURCE" --network "$NETWORK")
+ADMIN_ADDRESS="$(stellar keys address "$SOURCE")"
+
+ID=$(stellar contract deploy --wasm "$WASM" --source-account "$SOURCE" --network "$NETWORK" -- --admin "$ADMIN_ADDRESS")
 echo "Deployed $PKG to $NETWORK: $ID"
+echo "admin (set in the constructor): $ADMIN_ADDRESS"
 echo "Record it in docs/deployments/${NETWORK}.md"
+
+echo "NEXT: run ./scripts/testnet-setup.sh $ID <source-account> to allow-list a payment token."

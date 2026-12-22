@@ -1,0 +1,23 @@
+name: Markdown
+
+on:
+  pull_request:
+    paths:
+      - "*.md"
+      - "**/*.md"
+      - ".github/workflows/markdown.yml"
+      - ".markdownlint-cli2.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  markdown:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: Lint Markdown
+        run: npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules" "#target"

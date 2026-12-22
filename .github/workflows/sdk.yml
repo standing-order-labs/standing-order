@@ -1,0 +1,41 @@
+name: SDK CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/sdk/**"
+      - "scripts/generate-bindings.sh"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/sdk.yml"
+  pull_request:
+    paths:
+      - "packages/sdk/**"
+      - "scripts/generate-bindings.sh"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/sdk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w packages/sdk
+      - run: npm test -w packages/sdk
+      - name: Generated file is marked and untouched by hand-written code
+        run: |
+          head -n 1 packages/sdk/src/generated/index.ts | grep -qx "// GENERATED FILE - DO NOT EDIT."
+          test "$(ls packages/sdk/src/generated)" = "index.ts"
+      - name: Package exports the generated client
+        run: node -e "import('./packages/sdk/dist/index.js').then(m => { for (const k of ['Client','networks','Errors','testnetClient','TESTNET']) if (!(k in m)) throw new Error('missing export ' + k); console.log('exports ok'); })"
+      - run: bash -n scripts/generate-bindings.sh
