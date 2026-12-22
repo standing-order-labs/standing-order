@@ -38,3 +38,6 @@ export function testnetClient({ keypair, contractId, rpcUrl }: TestnetClientOpti
     signAuthEntry,
   });
 }
+
+export * from "./errors.js";
+export * from "./subscribe.js";
