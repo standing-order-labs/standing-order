@@ -2213,21 +2213,20 @@ fn bump_subscription_keeps_entries_readable_past_their_original_ttl_window() {
 }
 
 /// A subscription and plan that are written once and never read, written or
-/// bumped again stop being readable once the ledger sequence passes their
-/// TTL. Soroban's archival model requires an expired entry to be restored
-/// before it can be accessed again; a plain read without restoring traps,
-/// it does not return `None` to the contract. This is inferred from
-/// documented Soroban archival semantics and has not been confirmed by
-/// running this test, since this environment does not execute `cargo test`.
+/// bumped again are archived once the ledger sequence passes their TTL, not
+/// lost: since protocol 23 an archived persistent entry is restored
+/// automatically when an invocation next reads it (the caller pays for the
+/// restore), and it comes back unchanged.
 #[test]
-#[should_panic]
-fn entry_never_bumped_or_used_becomes_unreadable_after_ttl_expiry() {
+fn entry_past_its_ttl_is_restored_unchanged_on_the_next_read() {
     let env = Env::default();
     let c = setup(&env);
     env.ledger().with_mut(|l| l.sequence_number = 1_000);
 
     let plan_id = new_plan(&c);
-    let _sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+    let plan_before = c.client.get_plan(&plan_id);
+    let sub_before = c.client.get_subscription(&sub_id);
 
     let day_in_ledgers: u32 = 17_280;
     // The initial write set a 30-day TTL. Advance 35 days with nothing in
@@ -2235,7 +2234,8 @@ fn entry_never_bumped_or_used_becomes_unreadable_after_ttl_expiry() {
     env.ledger()
         .with_mut(|l| l.sequence_number += 35 * day_in_ledgers);
 
-    c.client.get_plan(&plan_id);
+    assert_eq!(c.client.get_plan(&plan_id), plan_before);
+    assert_eq!(c.client.get_subscription(&sub_id), sub_before);
 }
 
 /// `charge` extends the TTL of both the subscription it updates and the plan
@@ -2252,7 +2252,7 @@ fn charge_extends_subscription_and_plan_ttl() {
     // advances below exercise; re-approve with a distant expiry so `charge`'s
     // `transfer_from` keeps working after the ledger sequence jump.
     c.token
-        .approve(&c.subscriber, &c.contract_id, &(PRICE * 10), &10_000_000);
+        .approve(&c.subscriber, &c.contract_id, &(PRICE * 10), &6_000_000);
     env.ledger().with_mut(|l| l.sequence_number = 1_000);
 
     let plan_id = new_plan(&c);
@@ -4512,7 +4512,7 @@ mod resource_usage {
     /// Creates `count` additional active subscriptions on `plan_id`, each for
     /// a distinct, funded and approved subscriber.
     fn fill_subscriptions(c: &super::Ctx<'_>, plan_id: u64, count: u32) {
-        let live_until = c.env.ledger().sequence().saturating_add(10_000_000);
+        let live_until = c.env.ledger().sequence().saturating_add(6_000_000);
         for _ in 0..count {
             let subscriber = Address::generate(c.env);
             c.token_admin.mint(&subscriber, &(PRICE * 2));
