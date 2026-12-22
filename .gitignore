@@ -10,6 +10,7 @@ test_snapshots/
 # Secrets - never commit keys
 .env
 .env.*
+!.env.example
 *.secret
 *.key
 
