@@ -23,7 +23,7 @@ Rules:
 
 - `active_subscriber_count`, `max_subscribers`, and `Subscribed` / `Charged` events cannot be inflated by a merchant subscribing to their own plan.
 - Testing a plan end-to-end requires two distinct accounts (a merchant account and a subscriber account), which is standard on Stellar testnet and in Soroban unit tests.
-- Frontends and SDKs should handle error code `25` (`SelfSubscription`) and disable or warn against subscribing from the plan's merchant address.
+- Frontends and SDKs should handle error code `26` (`SelfSubscription`) and disable or warn against subscribing from the plan's merchant address.
 
 ## Alternatives considered
 
