@@ -22,3 +22,4 @@
 | [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md) | What reviewers check in pull requests |
 | [ISSUE_GUIDELINES.md](ISSUE_GUIDELINES.md) | How issues are written, sized and claimed |
 | [PR_SECURITY.md](PR_SECURITY.md) | Checks and settings that protect against malicious pull requests |
+| [../packages/sdk](../packages/sdk/README.md) | TypeScript SDK: generated client, testnet example, regenerating bindings |
