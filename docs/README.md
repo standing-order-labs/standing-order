@@ -4,6 +4,7 @@
 | -------- | -------------- |
 | [API.md](API.md) | Every public contract function: caller, parameters, errors, events, pause behavior |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
+| [MONOREPO.md](MONOREPO.md) | Mermaid overview of contract, keeper, web, SDK, docs, and CI boundaries |
 | [FLOWS.md](FLOWS.md) | Sequence diagrams for subscribe, charge, cancel and pause |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
 | [SECURITY_FOR_MERCHANTS.md](SECURITY_FOR_MERCHANTS.md) | Security guidance and checklist for plan publishers |

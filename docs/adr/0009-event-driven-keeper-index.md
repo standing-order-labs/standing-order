@@ -1,6 +1,6 @@
 # ADR 0011: Event-driven keeper index
 
-**Status:** Accepted  
+**Status:** Accepted
 **Date:** 2025-01-01
 
 > The repository already uses the filename `0009-two-step-plan-transfer.md` for
