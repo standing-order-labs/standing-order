@@ -2,6 +2,7 @@ import { ContractCard } from "../components/ContractCard";
 import { HowItWorks } from "../components/HowItWorks";
 import { SiteFooter } from "../components/SiteFooter";
 import { StatusBanner } from "../components/StatusBanner";
+import { WalletAndPlans } from "../components/WalletAndPlans";
 import { getSiteConfig } from "../lib/config";
 
 export default function HomePage() {
@@ -17,6 +18,7 @@ export default function HomePage() {
           balance.
         </p>
         <ContractCard config={config} />
+        <WalletAndPlans config={config} />
         <HowItWorks />
       </main>
       <SiteFooter config={config} />

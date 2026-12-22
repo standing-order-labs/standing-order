@@ -2,6 +2,7 @@
 
 | Document | What it covers |
 | -------- | -------------- |
+| [API.md](API.md) | Every public contract function: caller, parameters, errors, events, pause behavior |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
 | [adr/](adr/README.md) | Design decisions and their trade-offs |
@@ -9,6 +10,7 @@
 | [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | Contract events for indexers |
 | [RESOURCE_USAGE.md](RESOURCE_USAGE.md) | CPU and memory baseline for `subscribe`, `charge` and `cancel` |
 | [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md) | Revoking token allowances after cancelling |
+| [INTEGRATION.md](INTEGRATION.md) | Merchant integration walkthrough: create a plan, subscribe, run a keeper, cancel |
 | [FAQ.md](FAQ.md) | Common questions |
 | [CONTRIBUTING_GUIDE.md](CONTRIBUTING_GUIDE.md) | Contribution workflow |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |

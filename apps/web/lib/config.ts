@@ -3,7 +3,9 @@ export interface SiteConfig {
   network: string;
   explorerBase: string;
   repoUrl: string;
+  /** Soroban RPC endpoint used for read-only contract calls (e.g. the plan viewer). */
   rpcUrl: string;
+  /** Network passphrase matching `rpcUrl`'s network. */
   networkPassphrase: string;
 }
 
@@ -27,7 +29,10 @@ export function getSiteConfig(): SiteConfig {
       clean(process.env.NEXT_PUBLIC_EXPLORER_BASE) ?? `https://stellar.expert/explorer/${network}`,
     repoUrl: "https://github.com/standing-order-labs/standing-order",
     rpcUrl: clean(process.env.NEXT_PUBLIC_RPC_URL) ?? "https://soroban-testnet.stellar.org",
-    networkPassphrase: NETWORK_PASSPHRASES[network] ?? NETWORK_PASSPHRASES.testnet,
+    networkPassphrase:
+      clean(process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE) ??
+      NETWORK_PASSPHRASES[network] ??
+      NETWORK_PASSPHRASES.testnet,
   };
 }
 

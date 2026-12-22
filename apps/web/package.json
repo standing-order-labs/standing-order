@@ -11,7 +11,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@stellar/freighter-api": "^2.0.0",
+    "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.4.0",
     "next": "^16.5.1",
     "react": "^19.3.0",
