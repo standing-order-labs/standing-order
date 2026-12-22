@@ -3850,36 +3850,32 @@ fn set_plan_metadata_hash_success_and_replacement() {
     let auths = env.auths();
     assert_eq!(auths.len(), 1);
     assert_eq!(auths[0].0, c.merchant);
-    assert_eq!(
-        c.client.get_plan_metadata_hash(&plan_id),
-        Some(terms_v1.clone())
-    );
+    // `events().all()` only holds the latest invocation, so check the event
+    // before calling the getter.
     let mut expected = Vec::new(&env);
     expected.push_back(emitted(
         &c,
         &events::PlanMetadataHashSet {
             plan_id,
-            hash: terms_v1,
+            hash: terms_v1.clone(),
         },
     ));
     assert_eq!(manager_events(&c), expected);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), Some(terms_v1));
 
     // Replacing an existing hash overwrites it and emits again.
     let terms_v2 = hash(&env, 2);
     c.client.set_plan_metadata_hash(&plan_id, &terms_v2);
-    assert_eq!(
-        c.client.get_plan_metadata_hash(&plan_id),
-        Some(terms_v2.clone())
-    );
     let mut expected = Vec::new(&env);
     expected.push_back(emitted(
         &c,
         &events::PlanMetadataHashSet {
             plan_id,
-            hash: terms_v2,
+            hash: terms_v2.clone(),
         },
     ));
     assert_eq!(manager_events(&c), expected);
+    assert_eq!(c.client.get_plan_metadata_hash(&plan_id), Some(terms_v2));
 }
 
 #[test]
