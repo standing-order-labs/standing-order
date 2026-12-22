@@ -786,8 +786,8 @@ function escapeProperty(value) {
   return escapeAnnotation(value).replace(/:/g, "%3A").replace(/,/g, "%2C");
 }
 
-function escapeCell(value) {
-  return value.replace(/[\r\n]/g, " ").replace(/[|`<>[\]]/g, "\\$&");
+export function escapeCell(value) {
+  return value.replace(/[\r\n]/g, " ").replace(/[\\|`<>[\]]/g, "\\$&");
 }
 
 function report(findings) {
