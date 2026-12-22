@@ -3818,7 +3818,7 @@ mod error_coverage {
     use super::{advance, allow_test_token, new_plan, setup, APPROVE_UNTIL, PERIOD, PRICE};
     use crate::{Error, MAX_CHARGE_MANY, MIN_PERIOD_SECS};
 
-    const ALL: [Error; 24] = [
+    const ALL: [Error; 25] = [
         Error::InvalidAmount,
         Error::InvalidPeriod,
         Error::PlanNotFound,
@@ -3843,6 +3843,7 @@ mod error_coverage {
         Error::SubscriberMismatch,
         Error::NoPendingMerchant,
         Error::NomineeIsMerchant,
+        Error::IdExhausted,
     ];
 
     /// The contract error from a `try_*` call; panics on success or on a
@@ -3871,6 +3872,20 @@ mod error_coverage {
         let env = Env::default();
         let c = setup(&env);
         match expected {
+            Error::IdExhausted => {
+                allow_test_token(&c);
+                env.as_contract(&c.contract_id, || {
+                    env.storage()
+                        .instance()
+                        .set(&crate::types::DataKey::PlanCount, &u64::MAX);
+                });
+                contract_err!(c.client.try_create_plan(
+                    &c.merchant,
+                    &c.token.address,
+                    &PRICE,
+                    &PERIOD
+                ))
+            }
             Error::InvalidAmount => {
                 allow_test_token(&c);
                 contract_err!(c
