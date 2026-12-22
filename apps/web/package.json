@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test lib/*.test.mjs",
+    "test": "node --test --import tsx lib/*.test.ts lib/*.test.mjs",
     "a11y": "node scripts/axe-check.mjs",
     "test:e2e": "playwright test"
   },
@@ -25,6 +25,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
 }

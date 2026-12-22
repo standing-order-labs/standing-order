@@ -1,8 +1,8 @@
-export function StatusBanner() {
+export function StatusBanner({ text }: { text: string }) {
   return (
     <header>
       <div role="note" className="banner">
-        <strong>Testnet only.</strong> Standing Order is unaudited. Do not use it with real funds.
+        <strong>{text}</strong>
       </div>
     </header>
   );

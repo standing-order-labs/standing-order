@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getSiteConfig } from "../../lib/config";
+import { getSiteConfig } from "../../../lib/config";
 
 export const metadata: Metadata = {
   title: "Docs - Standing Order",

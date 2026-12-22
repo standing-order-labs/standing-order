@@ -1,4 +1,4 @@
-import { getSiteConfig } from "../../lib/config";
+import { getSiteConfig } from "../../../lib/config";
 import { CopyCommand } from "./CopyCommand";
 
 export const metadata = {
