@@ -61,3 +61,10 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5m --retries=1 \
 # from the container environment instead of `--env-file=.env`.
 # Pass `--once` after the image name for a single pass (useful for cron).
 ENTRYPOINT ["node", "dist/index.js"]
+
+# Commit the image was built from, logged at startup next to the package
+# version so bug reports name the exact build:
+#   docker build --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) -f apps/keeper/Dockerfile .
+# Declared last so a new commit doesn't invalidate the cached layers above.
+ARG GIT_COMMIT=""
+ENV GIT_COMMIT=${GIT_COMMIT}

@@ -2,6 +2,8 @@ import { realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FailureAlerter, alertConfigFromEnv } from "./alerts.js";
+import { buildInfo, buildInfoFields } from "./build-info.js";
 import { StellarChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
 import { BALANCE_CHECK_INTERVAL_MS, checkBalance } from "./balance.js";
@@ -183,6 +185,7 @@ async function main(): Promise<number> {
   await watchBalance();
   const balanceTimer = flags.once ? undefined : setInterval(() => void watchBalance(), BALANCE_CHECK_INTERVAL_MS);
   balanceTimer?.unref();
+  const alertCfg = alertConfigFromEnv();
 
   let stopping = false;
   let shutdownTimer: NodeJS.Timeout | undefined;
@@ -206,6 +209,15 @@ async function main(): Promise<number> {
   }
 
   const contracts = await openContracts(cfg.contractIds, flags.statePath, cfg.perContractState, makeChain, logger);
+  // Subscription ids are per contract, so each contract tracks its own failure streaks.
+  const alerters: FailureAlerter[] = [];
+  if (alertCfg) {
+    for (const c of contracts) {
+      const alerter = new FailureAlerter(alertCfg, chain.publicKey, c.log);
+      alerters.push(alerter);
+      c.onOutcome = alerter.record;
+    }
+  }
   for (const c of contracts) {
     c.log.info("keeper configuration", {
       ...createStartupSummary({ ...cfg, contractId: c.contractId, dryRun: effectiveDryRun }, c.statePath),
@@ -218,6 +230,7 @@ async function main(): Promise<number> {
 
   for (const c of contracts) {
     c.log.info("keeper started", {
+      ...buildInfoFields(buildInfo()),
       keeper: chain.publicKey,
       dryRun: effectiveDryRun,
       once: flags.once,
@@ -225,6 +238,8 @@ async function main(): Promise<number> {
       candidates: c.state.candidates.length,
       statePath: c.statePath,
       healthUrl: healthServer?.url ?? null,
+      // Only the webhook's host is logged, never the full URL.
+      ...(alertCfg ? { failureAlerts: { host: alertCfg.url.host, threshold: alertCfg.threshold } } : {}),
     });
   }
 
@@ -268,6 +283,7 @@ async function main(): Promise<number> {
       await saveState(c.statePath, c.state).catch(() => undefined);
       c.log.info("keeper stopped", { cursor: c.state.cursor });
     }
+    await Promise.all(alerters.map((alerter) => alerter.flush()));
   } finally {
     if (balanceTimer) clearInterval(balanceTimer);
     await healthServer?.close();

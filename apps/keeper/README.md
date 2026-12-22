@@ -18,6 +18,38 @@ stellar keys generate keeper --network testnet --fund
 stellar keys secret keeper
 ```
 
+## Version in the startup log
+
+The `keeper started` log line includes the keeper's `version` (from `apps/keeper/package.json`) and, when the `GIT_COMMIT` environment variable is set, the `commit` it was built from, so a bug report can name the exact build:
+
+```json
+{"level":"info","msg":"keeper started","version":"0.1.0","commit":"3f9c2ab","contract":"C...","keeper":"G..."}
+```
+
+The Docker image takes it as a build argument (`docker build --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) -f apps/keeper/Dockerfile -t standing-order-keeper .`). Outside Docker, export `GIT_COMMIT` yourself. Only a plain revision string (letters, digits, `.`, `_`, `/`, `-`, at most 64 characters) is logged; any other value is ignored. Without it, the line has no `commit` field.
+
+## Failure alerts (optional webhook)
+
+Set `WEBHOOK_URL` to get a JSON `POST` when a subscription keeps failing, instead of finding out from the logs. It is off by default.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `WEBHOOK_URL` | unset (off) | `https://` URL to notify. Any other scheme is rejected at startup. |
+| `FAILURE_ALERT_THRESHOLD` | 5 | Consecutive failing ticks of one subscription (its `is_due` check or its `charge` failed) before an alert is sent. A successful tick resets the count. |
+
+**Exactly what leaves the process** is this body, with these three fields and nothing else:
+
+```json
+{"subscriptionId":"42","errorCode":"Contract#8","keeperPublicKey":"GBRP..."}
+```
+
+`errorCode` is a short code, never the error message: a contract error such as `Contract#8` (`PaymentFailed`, see `contracts/subscription-manager/src/errors.rs`), or one of `SEND_ERROR`, `TRY_AGAIN_LATER`, `TX_FAILED`, `TX_TIMEOUT`, `SIMULATION_FAILED` or `UNKNOWN`. No secret, configuration value, error text or stack trace is ever sent. The request carries only a `content-type: application/json` header.
+
+- **Never blocks the keeper.** Alerts are sent in the background; each request times out after 5 seconds and doesn't follow redirects. A failed or rejected request is logged as a warning and not retried.
+- **At most one alert per subscription per hour**, however long it keeps failing.
+- **The URL stays private.** Webhook URLs often embed a token, so the keeper logs only the webhook's host, never the full URL, path or query. Keep `WEBHOOK_URL` in the same protected env file as `KEEPER_SECRET`.
+- **Streaks are in memory.** Counts restart when the keeper restarts, and alerts need the long-running mode: with `--once` each process sees only one tick.
+
 ## Run
 
 ```bash

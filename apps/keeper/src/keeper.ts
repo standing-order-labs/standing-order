@@ -71,6 +71,11 @@ export interface TickOptions {
   backfillWindow?: number;
   /** Override the gap window (for tests). */
   gapWindow?: number;
+  /**
+   * Called once per checked subscription: `ok` when is_due (and charge, if
+   * due) succeeded, otherwise the error. Used by the failure alerts.
+   */
+  onOutcome?: (subId: bigint, outcome: { ok: true } | { ok: false; error: unknown }) => void;
   /** Consecutive failed charges before backoff starts (#163). Default 3. */
   failureThreshold?: number;
   /** Longest backoff, in ticks (#163). Default: 24 hours at a 60 s poll, 1440. */
@@ -193,10 +198,12 @@ export async function tick(
     } catch (err) {
       result.failed++;
       log.warn("is_due check failed", { subId, error: errorMessage(err) });
+      opts.onOutcome?.(subId, { ok: false, error: err });
       continue;
     }
     log.debug("is_due result", { subId, due });
     if (!due) {
+      opts.onOutcome?.(subId, { ok: true });
       continue;
     }
     result.due++;
@@ -223,6 +230,7 @@ export async function tick(
       // A success resets the backoff (#163).
       delete state.failures[idStr];
       log.info("charged subscription", { subId, hash });
+      opts.onOutcome?.(subId, { ok: true });
     } catch (err) {
       result.failed++;
       const count = (state.failures[idStr]?.count ?? 0) + 1;
@@ -234,6 +242,7 @@ export async function tick(
         consecutiveFailures: count,
         ...(skip > 0 ? { skipTicks: skip } : {}),
       });
+      opts.onOutcome?.(subId, { ok: false, error: err });
     }
   }
 

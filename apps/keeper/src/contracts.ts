@@ -88,6 +88,8 @@ export interface ContractRunner {
   statePath: string;
   chain: KeeperChain;
   state: KeeperState;
+  /** Per-subscription outcome hook, e.g. this contract's failure alerts. */
+  onOutcome?: TickOptions["onOutcome"];
   /** Logger that tags every line with `contract`. */
   log: Logger;
 }
@@ -155,7 +157,10 @@ export async function runPass(
   const results: ContractPassResult[] = [];
   for (const runner of runners) {
     try {
-      const result = await runTick(runner.chain, runner.state, cfg, runner.log, opts);
+      const result = await runTick(runner.chain, runner.state, cfg, runner.log, {
+        ...opts,
+        ...(runner.onOutcome ? { onOutcome: runner.onOutcome } : {}),
+      });
       await save(runner.statePath, runner.state);
       runner.log.info("tick complete", { ...result });
       results.push({ contractId: runner.contractId, ok: true, result });
