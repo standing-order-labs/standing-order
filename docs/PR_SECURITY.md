@@ -14,9 +14,9 @@ How we protect the repository and its maintainers from malicious or careless pul
 
 | Layer | What it does |
 | ----- | ------------ |
-| Workflow approval | Other CI does not run for first-time contributors until a maintainer approves it, after reading the diff |
+| Workflow approval | CI, including the PR guard, does not run for first-time contributors until a maintainer approves it, after reading the diff |
 | Read-only tokens | Workflows default to read-only permissions; fork pull requests get no secrets |
-| PR guard (`scripts/pr-guard.mjs`) | Fails on high-risk patterns and warns on sensitive files. It runs from the default branch on every pull request, without waiting for workflow approval, so a pull request cannot weaken it. It reads the diff and never runs pull request code |
+| PR guard (`scripts/pr-guard.mjs`) | Fails on high-risk patterns and warns on sensitive files. The script runs from the default branch, so a pull request cannot weaken it by editing the script. The workflow file does come from the pull request, so review changes to `pr-guard.yml` by hand. It reads the diff and never runs pull request code |
 | Malware scan (ClamAV) | Scans the whole repository weekly. It does not run on pull requests |
 | Install scripts disabled | CI installs npm packages with `--ignore-scripts` |
 | Dependabot and `npm audit` | Weekly updates and audits |
