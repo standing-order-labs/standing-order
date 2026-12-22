@@ -83,6 +83,24 @@ The restriction is scoped to the exact subscriber/plan pair, so a subscriber can
 still subscribe to other plans. `cancel` removes the index entry, allowing the
 subscriber to subscribe to that plan again.
 
+## Self-subscription
+
+A plan's current merchant cannot subscribe to their own plan (decision record:
+[ADR 0010](adr/0010-reject-self-subscription.md)). Both `subscribe` and
+`subscribe_with_approval` check `subscriber == plan.merchant` before any token
+approval, token transfer, or state write, and fail with `SelfSubscription`
+(error code `25`).
+
+- Free-trial plans enforce the same check on `subscribe` and
+  `subscribe_with_approval`.
+- An account that owns one plan can still subscribe to plans owned by other
+  merchants.
+- After a plan ownership transfer (`accept_merchant`), the restriction follows
+  the new `plan.merchant`, so the previous merchant may subscribe and the new
+  merchant may not. Existing subscriptions held by the nominee prior to
+  acceptance stay active and can still be cancelled, though re-subscribing
+  while owning the plan is rejected.
+
 ## Payment flow
 
 1. `subscribe` calls `token.transfer(subscriber, merchant, amount)` under the subscriber's authorization. If the plan has a free trial, `subscribe` moves no funds and the first payment is pulled by `charge` when the trial ends.
@@ -272,6 +290,7 @@ The contract returns the following error codes. The canonical definitions live i
 | 23   | `NoPendingMerchant`       | `accept_merchant` or `cancel_merchant_nomination` on a plan with no pending transfer |
 | 24   | `NomineeIsMerchant`       | `nominate_merchant` named the plan's current merchant          |
 | 25   | `IdExhausted`             | Plan or subscription ID counter cannot be incremented          |
+| 26   | `SelfSubscription`        | Merchant attempted to subscribe to their own plan              |
 
 ## Contract panic-path review
 
