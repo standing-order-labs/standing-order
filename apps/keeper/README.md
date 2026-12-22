@@ -52,7 +52,7 @@ docker run -d --name standing-order-keeper --restart unless-stopped \
 docker logs -f standing-order-keeper
 ```
 
-On `SIGTERM` the keeper stops after the current pass. Docker kills the container 10 seconds after `docker stop`, so use `docker stop -t 60 standing-order-keeper` to let a long pass finish. Stopping mid-pass is safe anyway: each `charge` is its own transaction, and the next run picks up whatever is still due. The env file uses plain `KEY=value` lines with no quotes, because Docker passes the rest of each line through as-is. The container runs as the unprivileged `node` user and only needs outbound HTTPS to the RPC endpoint.
+On `SIGINT` or `SIGTERM`, the keeper finishes the charge currently in flight, then exits without starting another charge. A second signal forces immediate exit. `SHUTDOWN_GRACE_SECONDS` (default `30`) bounds graceful shutdown; if it expires, the keeper logs the timeout and exits. Docker kills the container 10 seconds after `docker stop`, so use `docker stop -t 60 standing-order-keeper` to allow a long in-flight charge to finish. Stopping mid-pass is safe: each `charge` is its own transaction, and the next run picks up whatever is still due. The env file uses plain `KEY=value` lines with no quotes, because Docker passes the rest of each line through as-is. The container runs as the unprivileged `node` user and only needs outbound HTTPS to the RPC endpoint.
 
 ## Scheduled runs
 
@@ -118,6 +118,7 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `KEEPER_SECRET`         | -       | Secret key of the fee-paying keeper account (S... seed) |
 | `POLL_INTERVAL_SECONDS` | 60      | Seconds between passes                              |
 | `MAX_CHARGES_PER_TICK`  | 25      | Upper bound of charge transactions per pass         |
+| `SHUTDOWN_GRACE_SECONDS`| 30      | Maximum graceful shutdown wait before forced exit   |
 | `DRY_RUN`               | false   | Log due subscriptions without submitting charges. `--dry-run` overrides `DRY_RUN=false`. |
 
 ## How it works

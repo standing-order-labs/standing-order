@@ -7,7 +7,34 @@ export interface Config {
   keeperSecret: string;
   pollIntervalMs: number;
   maxChargesPerTick: number;
+  shutdownGraceSeconds: number;
   dryRun: boolean;
+}
+
+export interface StartupSummary {
+  network: "public" | "testnet" | "custom";
+  contractId: string;
+  pollIntervalSeconds: number;
+  chargeLimit: number;
+  dryRun: boolean;
+  statePath: string;
+}
+
+export function createStartupSummary(cfg: Config, statePath: string): StartupSummary {
+  const network = cfg.networkPassphrase === "Public Global Stellar Network ; September 2015"
+    ? "public"
+    : cfg.networkPassphrase === "Test SDF Network ; September 2015"
+      ? "testnet"
+      : "custom";
+
+  return {
+    network,
+    contractId: cfg.contractId,
+    pollIntervalSeconds: cfg.pollIntervalMs / 1000,
+    chargeLimit: cfg.maxChargesPerTick,
+    dryRun: cfg.dryRun,
+    statePath,
+  };
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -48,6 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     keeperSecret,
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
+    shutdownGraceSeconds: positiveInt(env, "SHUTDOWN_GRACE_SECONDS", 30),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
   };
 }
