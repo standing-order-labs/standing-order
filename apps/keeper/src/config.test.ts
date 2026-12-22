@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { loadConfig } from "./config.js";
+import { createStartupSummary, loadConfig } from "./config.js";
 
 const VALID_CONTRACT_ID = "CCV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XK5LVOV2XMCW";
 const VALID_SECRET = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
@@ -77,5 +77,23 @@ describe("loadConfig", () => {
       () => loadConfig(baseEnv({ KEEPER_SECRET: "" })),
       /Missing required environment variable KEEPER_SECRET/,
     );
+  });
+});
+
+describe("createStartupSummary", () => {
+  it("includes non-secret configuration and omits secrets and RPC credentials", () => {
+    const secret = "SDKEBXICVF3MUF33QL4HLO5CATI2F2PLX3ZOCFMISD5HUOMVTFP2SPU6";
+    const rpcUrl = "https://rpc-user:rpc-password@example.test/path";
+    const cfg = loadConfig(baseEnv({ KEEPER_SECRET: secret, STELLAR_RPC_URL: rpcUrl }));
+    const summary = JSON.stringify(createStartupSummary(cfg, "/var/lib/keeper/state.json"));
+
+    assert.match(summary, /"network":"testnet"/);
+    assert.match(summary, /"contractId":"CCV2/);
+    assert.match(summary, /"pollIntervalSeconds":60/);
+    assert.match(summary, /"chargeLimit":25/);
+    assert.match(summary, /"dryRun":false/);
+    assert.match(summary, /"statePath":"\/var\/lib\/keeper\/state.json"/);
+    assert.ok(!summary.includes(secret), "summary must not contain the keeper secret");
+    assert.ok(!summary.includes(rpcUrl), "summary must not contain the RPC URL or credentials");
   });
 });

@@ -10,6 +10,32 @@ export interface Config {
   dryRun: boolean;
 }
 
+export interface StartupSummary {
+  network: "public" | "testnet" | "custom";
+  contractId: string;
+  pollIntervalSeconds: number;
+  chargeLimit: number;
+  dryRun: boolean;
+  statePath: string;
+}
+
+export function createStartupSummary(cfg: Config, statePath: string): StartupSummary {
+  const network = cfg.networkPassphrase === "Public Global Stellar Network ; September 2015"
+    ? "public"
+    : cfg.networkPassphrase === "Test SDF Network ; September 2015"
+      ? "testnet"
+      : "custom";
+
+  return {
+    network,
+    contractId: cfg.contractId,
+    pollIntervalSeconds: cfg.pollIntervalMs / 1000,
+    chargeLimit: cfg.maxChargesPerTick,
+    dryRun: cfg.dryRun,
+    statePath,
+  };
+}
+
 function required(env: NodeJS.ProcessEnv, name: string): string {
   const value = env[name];
   if (value === undefined || value.trim() === "") {
