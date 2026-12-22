@@ -90,16 +90,14 @@ export interface TickOptions {
 /**
  * Compute bounded exponential backoff delay for retry index `retryIndex` (0-based).
  */
-export function backoffDelayMs(
-  retryIndex: number,
-  baseDelayMs: number,
-  maxDelayMs: number,
-): number {
+export function backoffDelayMs(retryIndex: number, baseDelayMs: number, maxDelayMs: number): number {
   const delay = baseDelayMs * 2 ** retryIndex;
   return Math.min(maxDelayMs, delay);
 }
 
-function resolvePolicy(cfg: Partial<Pick<Config, "rpcMaxAttempts" | "rpcRetryBaseDelayMs" | "rpcRetryMaxDelayMs">> = {}): RetryPolicy {
+function resolvePolicy(
+  cfg: Partial<Pick<Config, "rpcMaxAttempts" | "rpcRetryBaseDelayMs" | "rpcRetryMaxDelayMs">> = {},
+): RetryPolicy {
   const baseDelayMs = cfg.rpcRetryBaseDelayMs ?? DEFAULT_RPC_RETRY_BASE_DELAY_MS;
   return {
     maxAttempts: cfg.rpcMaxAttempts ?? DEFAULT_RPC_MAX_ATTEMPTS,
@@ -227,14 +225,7 @@ export async function tick(
     }
 
     try {
-      const hash = await withRetry(
-        "charge",
-        () => chain.charge(subId),
-        policy,
-        log,
-        sleepFn,
-        { subId },
-      );
+      const hash = await withRetry("charge", () => chain.charge(subId), policy, log, sleepFn, { subId });
       result.charged++;
       // A success resets the backoff (#163).
       delete state.failures[idStr];
@@ -298,13 +289,7 @@ async function ingestEvents(
   sleepFn: (ms: number) => Promise<void>,
   result: TickResult,
 ): Promise<void> {
-  const latest = await withRetry(
-    "latestLedger",
-    () => chain.latestLedger(),
-    policy,
-    log,
-    sleepFn,
-  );
+  const latest = await withRetry("latestLedger", () => chain.latestLedger(), policy, log, sleepFn);
   const backfill = opts.backfillWindow ?? DEFAULT_BACKFILL_WINDOW;
   const gap = opts.gapWindow ?? DEFAULT_GAP_WINDOW;
 
@@ -333,14 +318,10 @@ async function ingestEvents(
     return;
   }
 
-  const page = await withRetry(
-    "getEvents",
-    () => chain.getEvents(fromLedger, latest),
-    policy,
-    log,
-    sleepFn,
-    { fromLedger, toLedger: latest },
-  );
+  const page = await withRetry("getEvents", () => chain.getEvents(fromLedger, latest), policy, log, sleepFn, {
+    fromLedger,
+    toLedger: latest,
+  });
   const sorted = [...page.events].sort((a, b) => {
     if (a.ledger !== b.ledger) return a.ledger - b.ledger;
     return a.id.localeCompare(b.id);
@@ -375,13 +356,7 @@ export async function reconcile(
 ): Promise<number> {
   const policy = resolvePolicy(cfg);
   const sleepFn = opts.sleep ?? sleep;
-  const count = await withRetry(
-    "subscriptionCount",
-    () => chain.subscriptionCount(),
-    policy,
-    log,
-    sleepFn,
-  );
+  const count = await withRetry("subscriptionCount", () => chain.subscriptionCount(), policy, log, sleepFn);
   const recovered: string[] = [];
   for (let id = 1n; id <= count; id++) {
     // We can't know active vs cancelled without a view call; keep any id

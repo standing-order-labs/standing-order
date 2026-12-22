@@ -2,7 +2,17 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function errorMessage(err: unknown): string {
+// Stellar secret seeds: "S" followed by 55 base32 characters (RFC 4648,
+// upper-case alphabet without padding). Matched globally so a seed embedded
+// inside a longer string (e.g. a transaction envelope error) is still caught.
+const SECRET_SEED_PATTERN = /S[A-Z2-7]{55}/g;
+
+/** Replace any Stellar secret-seed-shaped substring with "[redacted]". */
+export function redactSecrets(value: string): string {
+  return value.replace(SECRET_SEED_PATTERN, "[redacted]");
+}
+
+function rawErrorMessage(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
   }
@@ -13,6 +23,11 @@ export function errorMessage(err: unknown): string {
     }
   }
   return String(err);
+}
+
+/** The message of any thrown value, with secret seeds redacted. */
+export function errorMessage(err: unknown): string {
+  return redactSecrets(rawErrorMessage(err));
 }
 
 /**

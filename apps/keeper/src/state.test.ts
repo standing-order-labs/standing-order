@@ -63,7 +63,12 @@ describe("saveState", () => {
   it("loads back exactly what was saved", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
-      const state: KeeperState = { ...emptyState(), cursor: 42, lastEventId: "ev-9", candidates: ["3", "1", "2"] };
+      const state: KeeperState = {
+        ...emptyState(),
+        cursor: 42,
+        lastEventId: "ev-9",
+        candidates: ["3", "1", "2"],
+      };
       await saveState(path, state);
       assert.deepEqual(await loadState(path), state);
       assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { version: STATE_VERSION, ...state });
@@ -75,7 +80,12 @@ describe("saveState", () => {
       const path = join(dir, "state.json");
       await saveState(path, { ...emptyState(), cursor: 1, lastEventId: null, candidates: [] });
       await saveState(path, { ...emptyState(), cursor: 2, lastEventId: "b", candidates: ["1"] });
-      assert.deepEqual(await loadState(path), { ...emptyState(), cursor: 2, lastEventId: "b", candidates: ["1"] });
+      assert.deepEqual(await loadState(path), {
+        ...emptyState(),
+        cursor: 2,
+        lastEventId: "b",
+        candidates: ["1"],
+      });
       assert.deepEqual((await readdir(dir)).sort(), ["state.json"]);
     });
   });

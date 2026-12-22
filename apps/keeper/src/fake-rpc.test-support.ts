@@ -99,7 +99,12 @@ export class FakeRpc {
     this.calls.push("sendTransaction");
     this.sent.push(tx);
     const next = this.sendResponses.shift() ?? { status: "PENDING" };
-    return { hash: Buffer.from(tx.hash()).toString("hex"), latestLedger: 100, latestLedgerCloseTime: 0, ...next } as rpc.Api.SendTransactionResponse;
+    return {
+      hash: Buffer.from(tx.hash()).toString("hex"),
+      latestLedger: 100,
+      latestLedgerCloseTime: 0,
+      ...next,
+    } as rpc.Api.SendTransactionResponse;
   }
 
   async getTransaction(): Promise<rpc.Api.GetTransactionResponse> {

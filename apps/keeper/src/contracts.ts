@@ -79,7 +79,9 @@ export function withFields(log: Logger, fields: Record<string, unknown>): Logger
     info: (msg, extra) => log.info(msg, { ...fields, ...extra }),
     warn: (msg, extra) => log.warn(msg, { ...fields, ...extra }),
     error: (msg, extra) => log.error(msg, { ...fields, ...extra }),
-    ...(log.metric ? { metric: (name: string, extra?: Record<string, unknown>) => log.metric!(name, { ...fields, ...extra }) } : {}),
+    ...(log.metric
+      ? { metric: (name: string, extra?: Record<string, unknown>) => log.metric!(name, { ...fields, ...extra }) }
+      : {}),
   };
 }
 
@@ -141,8 +143,7 @@ export interface PassDeps {
 
 /** Outcome of one pass for one contract. */
 export type ContractPassResult =
-  | { contractId: string; ok: true; result: TickResult }
-  | { contractId: string; ok: false; error: string };
+  { contractId: string; ok: true; result: TickResult } | { contractId: string; ok: false; error: string };
 
 /**
  * One keeper pass over every contract, in order. Each contract's tick and
@@ -160,10 +161,17 @@ export async function runPass(
   const results: ContractPassResult[] = [];
   for (const runner of runners) {
     try {
-      const result = await runTick(runner.chain, runner.state, cfg, runner.log, {
-        ...opts,
-        ...(runner.onOutcome ? { onOutcome: runner.onOutcome } : {}),
-      }, runner.outcomeLog);
+      const result = await runTick(
+        runner.chain,
+        runner.state,
+        cfg,
+        runner.log,
+        {
+          ...opts,
+          ...(runner.onOutcome ? { onOutcome: runner.onOutcome } : {}),
+        },
+        runner.outcomeLog,
+      );
       await save(runner.statePath, runner.state);
       runner.log.info("tick complete", { ...result });
       results.push({ contractId: runner.contractId, ok: true, result });

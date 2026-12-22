@@ -21,7 +21,12 @@
     "build": "tsc -p tsconfig.json",
     "clean": "rm -rf dist",
     "generate": "../../scripts/generate-bindings.sh",
-    "example:testnet": "node examples/testnet-quickstart.mjs"
+    "example:testnet": "node examples/testnet-quickstart.mjs",
+    "test": "node --test test/errors.test.mjs test/subscribe.test.mjs",
+    "example:create-plan": "node examples/create-plan.mjs",
+    "example:subscribe": "node examples/subscribe.mjs",
+    "example:charge": "node examples/charge.mjs",
+    "example:cancel": "node examples/cancel.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.4.0",

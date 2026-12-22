@@ -36,7 +36,11 @@ describe("network check (#157)", () => {
   });
 
   it("an RPC failure is not mistaken for a mismatch", async () => {
-    const down: NetworkSource = { getNetwork: async () => { throw new Error("ECONNREFUSED"); } };
+    const down: NetworkSource = {
+      getNetwork: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    };
     await assert.rejects(assertSameNetwork(down, TESTNET), (err: unknown) => !(err instanceof NetworkMismatchError));
   });
 });
