@@ -20,16 +20,14 @@ section below states this explicitly rather than leaving it implied.
 
 ## Admin
 
-### `init_admin(admin: Address) -> Result<(), Error>`
+### `__constructor(admin: Address)`
 
-- **Caller / authorization:** `admin` (`admin.require_auth()`). Anyone may submit the call, but the named
-  `admin` address must sign it.
+- **Caller / authorization:** runs once, automatically, as part of the deployment transaction. It cannot be
+  called afterwards.
 - **Parameters:** `admin` — the address to become the contract's admin.
-- **Returns:** `()` on success.
-- **Errors:** `AdminAlreadyInitialized` if an admin is already set. Can only succeed once, ever.
+- **Errors:** none.
 - **Events:** none.
-- **Pause:** not gated; callable regardless of pause state (there is no admin to check pause against before
-  this call succeeds).
+- **Pause:** not applicable.
 
 ### `nominate_admin(new_admin: Address) -> Result<(), Error>`
 
