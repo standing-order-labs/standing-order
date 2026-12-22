@@ -3678,34 +3678,29 @@ mod pagination_properties {
             for (start, limit) in cases {
                 let start_wide = u64::from(start);
                 let end_wide = start_wide.saturating_add(u64::from(limit));
-                let expected_plans: std::vec::Vec<u64> = plan_ids
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, id)| {
-                        let index = index as u64;
-                        (index >= start_wide && index < end_wide).then_some(*id)
-                    })
-                    .collect();
+                let mut expected_plans = soroban_sdk::Vec::new(&env);
+                for (index, id) in plan_ids.iter().enumerate() {
+                    let index = index as u64;
+                    if index >= start_wide && index < end_wide {
+                        expected_plans.push_back(*id);
+                    }
+                }
                 let plans = c.client.list_plans(&c.merchant, &start, &limit);
                 prop_assert!(plans.len() <= limit);
                 prop_assert!(u64::from(plans.len()) <= 3_u64.saturating_sub(start_wide));
-                prop_assert_eq!(plans.iter().collect::<std::vec::Vec<_>>(), expected_plans);
+                prop_assert_eq!(plans, expected_plans);
 
-                let expected_subscriptions: std::vec::Vec<u64> = subscription_ids
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, id)| {
-                        let index = index as u64;
-                        (index >= start_wide && index < end_wide).then_some(*id)
-                    })
-                    .collect();
+                let mut expected_subscriptions = soroban_sdk::Vec::new(&env);
+                for (index, id) in subscription_ids.iter().enumerate() {
+                    let index = index as u64;
+                    if index >= start_wide && index < end_wide {
+                        expected_subscriptions.push_back(*id);
+                    }
+                }
                 let subscriptions = c.client.list_subscriptions(&c.subscriber, &start, &limit);
                 prop_assert!(subscriptions.len() <= limit);
                 prop_assert!(u64::from(subscriptions.len()) <= 3_u64.saturating_sub(start_wide));
-                prop_assert_eq!(
-                    subscriptions.iter().collect::<std::vec::Vec<_>>(),
-                    expected_subscriptions,
-                );
+                prop_assert_eq!(subscriptions, expected_subscriptions);
             }
         }
     }
