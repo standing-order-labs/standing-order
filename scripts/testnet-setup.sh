@@ -2,12 +2,12 @@
 # First-time setup for a freshly deployed subscription-manager contract.
 # Usage: ./scripts/testnet-setup.sh <contract-id> <source-account> [token-contract-id] [network]
 #
-# 1. Refuses to continue if an admin is already set.
-# 2. Calls init_admin with the source account's address.
-# 3. Allow-lists the payment token (default: the native XLM asset contract).
-# 4. Verifies the result.
-#
-# Run this immediately after deploying: until init_admin has run, anyone can claim admin.
+# The admin is now set atomically by the contract's constructor at deploy
+# time (see ./scripts/deploy.sh), so there is no window where anyone else
+# can claim it. This script:
+# 1. Verifies the deployed contract's admin matches the source account.
+# 2. Allow-lists the payment token (default: the native XLM asset contract).
+# 3. Verifies the result.
 set -euo pipefail
 
 ID="${1:?contract id required}"
@@ -35,17 +35,14 @@ echo "network:  $NETWORK"
 echo "admin:    $ADMIN_ADDRESS"
 echo "token:    $TOKEN"
 
-# The contract itself rejects a second init_admin, but check first so we can explain.
-CURRENT_ADMIN="$(invoke get_admin 2>/dev/null || true)"
+CURRENT_ADMIN="$(invoke get_admin)"
 CURRENT_ADMIN="${CURRENT_ADMIN//\"/}"
-if [ -n "$CURRENT_ADMIN" ] && [ "$CURRENT_ADMIN" != "null" ]; then
-  echo "An admin is already set ($CURRENT_ADMIN). Refusing to call init_admin." >&2
-  echo "If that is not your address, redeploy and initialize immediately." >&2
+if [ "$CURRENT_ADMIN" != "$ADMIN_ADDRESS" ]; then
+  echo "Contract admin is $CURRENT_ADMIN, not $ADMIN_ADDRESS." >&2
+  echo "Wrong source account, or wrong contract id? The admin is set once, at deployment." >&2
   exit 1
 fi
-
-invoke init_admin --admin "$ADMIN_ADDRESS"
-echo "admin initialized"
+echo "admin verified: $CURRENT_ADMIN"
 
 invoke allow_token --token "$TOKEN"
 echo "token allowed"

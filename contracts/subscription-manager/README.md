@@ -36,6 +36,7 @@ Soroban contract implementing pull-based recurring payments. See the [root READM
 | 22   | `SubscriberMismatch`    | `cancel_many` list holds another subscriber's subscription |
 | 23   | `NoPendingMerchant`     | No pending plan transfer to accept or withdraw  |
 | 24   | `NomineeIsMerchant`     | A merchant nominated themselves                 |
+| 25   | `SelfSubscription`      | A merchant attempted to subscribe to their own plan |
 
 ## Events
 

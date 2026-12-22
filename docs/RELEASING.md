@@ -4,7 +4,7 @@ Releases are cut by a maintainer. Every release updates the contract version, th
 
 ## Steps
 
-1. **Bump versions.** Change the workspace version in `Cargo.toml` and the number returned by `version()` in `contracts/subscription-manager/src/lib.rs`. Keep them in step.
+1. **Bump versions.** Change the workspace version in `Cargo.toml` and the number returned by `version()` in `contracts/subscription-manager/src/lib.rs`. Keep them in step with the pinned `version_is_pinned_to_release` test in `contracts/subscription-manager/src/test.rs`.
 2. **Update `CHANGELOG.md`** with a section for the release that links merged pull requests.
 3. **Run the checks** from `docs/DEVELOPMENT.md` and wait for CI to pass on the release pull request.
 4. **Merge** the release pull request into `main`.
@@ -23,7 +23,7 @@ Releases are cut by a maintainer. Every release updates the contract version, th
    ./scripts/deploy.sh subscription-manager testnet deployer
    ```
 
-7. **Initialize immediately.** `init_admin` can be called only once, and until it is called anyone can claim admin. Then allow the payment token with `allow_token`. Run `./scripts/testnet-setup.sh <contract-id> <source-account>`, or use the exact commands in `docs/deployments/testnet.md`.
+7. **Allow the payment token.** The constructor sets the admin during deployment, so there is no separate initialization step. Allow the payment token with `allow_token`. Run `./scripts/testnet-setup.sh <contract-id> <source-account>`, or use the exact commands in `docs/deployments/testnet.md`.
 8. **Record the deployment** in `docs/deployments/testnet.md`: contract ID, WASM hash and date. Update every other place that names the contract ID.
 9. **Publish the GitHub release** from the tag and paste the changelog section.
 

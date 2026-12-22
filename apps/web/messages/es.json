@@ -5,12 +5,16 @@
   "home": {
     "title": "Standing Order",
     "intro": "Pagos recurrentes basados en extracción para Stellar. Los comercios publican planes, los suscriptores se unen una sola vez y cualquiera puede activar cada pago vencido. Los fondos se mueven directamente del suscriptor al comercio, y el contrato nunca retiene saldo.",
-    "tryItLink": "Configura una billetera de testnet para probarlo →"
+    "tryItLink": "Configura una billetera de testnet para probarlo →",
+    "tryItCliLink": "Llama al contrato desde la línea de comandos (en inglés) →"
   },
   "contractCard": {
     "heading": "Contrato en vivo",
     "network": "Red",
     "contractId": "ID del contrato",
+    "version": "Versión del contrato",
+    "admin": "Administrador",
+    "unavailable": "No disponible",
     "notConfigured": "No configurado. Define NEXT_PUBLIC_CONTRACT_ID.",
     "viewOnExplorer": "Ver en el explorador"
   },
@@ -52,6 +56,7 @@
   },
   "footer": {
     "source": "Código fuente",
+    "docs": "Documentación (en inglés)",
     "architecture": "Arquitectura",
     "threatModel": "Modelo de amenazas",
     "security": "Política de seguridad"

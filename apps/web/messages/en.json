@@ -5,12 +5,16 @@
   "home": {
     "title": "Standing Order",
     "intro": "Pull-based recurring payments for Stellar. Merchants publish plans, subscribers opt in once, and anyone can trigger each due payment. Funds move straight from subscriber to merchant, and the contract never holds a balance.",
-    "tryItLink": "Set up a testnet wallet to try it →"
+    "tryItLink": "Set up a testnet wallet to try it →",
+    "tryItCliLink": "Call the contract from the command line →"
   },
   "contractCard": {
     "heading": "Live contract",
     "network": "Network",
     "contractId": "Contract ID",
+    "version": "Contract version",
+    "admin": "Admin",
+    "unavailable": "Unavailable",
     "notConfigured": "Not configured. Set NEXT_PUBLIC_CONTRACT_ID.",
     "viewOnExplorer": "View on the explorer"
   },
@@ -52,6 +56,7 @@
   },
   "footer": {
     "source": "Source",
+    "docs": "Docs",
     "architecture": "Architecture",
     "threatModel": "Threat model",
     "security": "Security policy"

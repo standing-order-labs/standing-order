@@ -27,3 +27,10 @@ describe("parseFlags", () => {
     assert.equal(flags.dryRun, false);
   });
 });
+
+describe("--json-summary flag", () => {
+  it("is off unless passed", () => {
+    assert.equal(parseFlags(["--once"]).jsonSummary, false);
+    assert.equal(parseFlags(["--once", "--json-summary"]).jsonSummary, true);
+  });
+});
