@@ -2518,6 +2518,105 @@ fn list_limits_are_not_capped() {
     assert_eq!(c.client.list_subscriptions(&who, &0, &30), subs);
 }
 
+/// Checks that `env.cost_estimate()` for the immediately preceding `list_*`
+/// call stays within explicit ceilings, while asserting non-zero metering.
+///
+/// Native Rust tests omit WASM VM instantiation and execution costs, so the
+/// ceilings give ~4x headroom over the measured native baseline while staying
+/// well under Stellar Mainnet invocation limits (400M instructions, 40 MiB).
+fn assert_list_cost(
+    env: &Env,
+    max_instructions: i64,
+    max_mem_bytes: i64,
+    max_budget_cpu: u64,
+    max_budget_mem: u64,
+) {
+    let res = env.cost_estimate().resources();
+    let cpu = env.cost_estimate().budget().cpu_instruction_cost();
+    let mem = env.cost_estimate().budget().memory_bytes_cost();
+
+    assert!(res.instructions > 0);
+    assert!(res.mem_bytes > 0);
+    assert!(
+        res.instructions <= max_instructions,
+        "instructions {} exceeded ceiling {max_instructions}",
+        res.instructions
+    );
+    assert!(
+        res.mem_bytes <= max_mem_bytes,
+        "mem_bytes {} exceeded ceiling {max_mem_bytes}",
+        res.mem_bytes
+    );
+    assert!(
+        cpu <= max_budget_cpu,
+        "budget cpu {cpu} exceeded ceiling {max_budget_cpu}"
+    );
+    assert!(
+        mem <= max_budget_mem,
+        "budget mem {mem} exceeded ceiling {max_budget_mem}"
+    );
+}
+
+#[test]
+fn list_plans_cost_at_1000_entries() {
+    const ENTRIES: u32 = 1_000;
+    const PAGE_SIZE: u32 = 100;
+
+    let env = Env::default();
+    let c = setup(&env);
+    let ids = merchant_with_plans(&c, ENTRIES);
+
+    // Measured native baseline at 1,000 entries:
+    // - 100-item page: 226,194 instructions / 198,421 mem_bytes
+    //   (budget: 689,321 cpu / 738,047 mem)
+    // - 1,000-item full index: 2,500,494 instructions / 4,248,421 mem_bytes
+    //   (budget: 2,964,078 cpu / 4,787,151 mem)
+    let page = c
+        .client
+        .list_plans(&c.merchant, &(ENTRIES - PAGE_SIZE), &PAGE_SIZE);
+    assert_eq!(page, ids.slice((ENTRIES - PAGE_SIZE)..ENTRIES));
+    assert_list_cost(&env, 1_000_000, 2_000_000, 3_000_000, 4_000_000);
+
+    let all = c.client.list_plans(&c.merchant, &0, &ENTRIES);
+    assert_eq!(all, ids);
+    assert_list_cost(&env, 10_000_000, 18_000_000, 12_000_000, 20_000_000);
+}
+
+#[test]
+fn list_subscriptions_cost_at_1000_entries() {
+    const ENTRIES: u32 = 1_000;
+    const PAGE_SIZE: u32 = 100;
+
+    let env = Env::default();
+    let c = setup(&env);
+    // Use a free-trial plan and cancel/resubscribe so all 1,000 entries are
+    // created through `subscribe` without 1,000 token transfers slowing setup.
+    let plan_id = new_trial_plan(&c);
+    let mut ids = Vec::new(&env);
+    for i in 0..ENTRIES {
+        let sub_id = c.client.subscribe(&c.subscriber, &plan_id);
+        ids.push_back(sub_id);
+        if i + 1 < ENTRIES {
+            c.client.cancel(&sub_id);
+        }
+    }
+
+    // Measured native baseline at 1,000 entries:
+    // - 100-item page: 246,816 instructions / 267,404 mem_bytes
+    //   (budget: 711,514 cpu / 809,134 mem)
+    // - 1,000-item full index: 2,521,116 instructions / 4,317,404 mem_bytes
+    //   (budget: 2,986,271 cpu / 4,858,238 mem)
+    let page = c
+        .client
+        .list_subscriptions(&c.subscriber, &(ENTRIES - PAGE_SIZE), &PAGE_SIZE);
+    assert_eq!(page, ids.slice((ENTRIES - PAGE_SIZE)..ENTRIES));
+    assert_list_cost(&env, 1_000_000, 2_000_000, 3_000_000, 4_000_000);
+
+    let all = c.client.list_subscriptions(&c.subscriber, &0, &ENTRIES);
+    assert_eq!(all, ids);
+    assert_list_cost(&env, 10_000_000, 18_000_000, 12_000_000, 20_000_000);
+}
+
 // ---------------------------------------------------------- token allow-list
 
 #[test]
