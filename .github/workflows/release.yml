@@ -9,7 +9,7 @@ permissions:
 
 env:
   # Keep in sync with the stellar-cli version used in ci.yml.
-  STELLAR_CLI_VERSION: 25.2.0
+  STELLAR_CLI_VERSION: 30.1.0
 
 jobs:
   wasm:

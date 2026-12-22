@@ -13,7 +13,7 @@ Thanks for helping! This project handles money-adjacent logic, so we favor small
 
 ```bash
 rustup target add wasm32v1-none
-cargo install --locked stellar-cli   # 25.2+
+cargo install --locked stellar-cli   # 30.0+
 cargo test --workspace
 ```
 
