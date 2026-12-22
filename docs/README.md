@@ -11,6 +11,7 @@
 | [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | Contract events for indexers |
 | [RESOURCE_USAGE.md](RESOURCE_USAGE.md) | CPU and memory baseline for `subscribe`, `charge` and `cancel` |
 | [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md) | Revoking token allowances after cancelling |
+| [ALLOWANCE_COOKBOOK.md](ALLOWANCE_COOKBOOK.md) | Sizing a token allowance and its expiry ledger, with worked examples |
 | [INTEGRATION.md](INTEGRATION.md) | Merchant integration walkthrough: create a plan, subscribe, run a keeper, cancel |
 | [FAQ.md](FAQ.md) | Common questions |
 | [CONTRIBUTING_GUIDE.md](CONTRIBUTING_GUIDE.md) | Contribution workflow |
