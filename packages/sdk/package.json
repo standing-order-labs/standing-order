@@ -9,7 +9,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "require": "./dist/cjs/index.js"
     }
   },
   "files": [
@@ -18,7 +19,11 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run build:esm && npm run build:cjs",
+    "build:esm": "tsc -p tsconfig.json",
+    "build:cjs": "tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', JSON.stringify({type:'commonjs'}))\"",
+    "verify:esm": "node ./scripts/verify-esm.mjs",
+    "verify:cjs": "node ./scripts/verify-cjs.cjs",
     "clean": "rm -rf dist",
     "generate": "../../scripts/generate-bindings.sh",
     "example:testnet": "node examples/testnet-quickstart.mjs",

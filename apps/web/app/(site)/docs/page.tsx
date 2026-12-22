@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getSiteConfig } from "../../../lib/config";
 
 export const metadata: Metadata = {
-  title: "Docs - Standing Order",
+  title: "Docs",
   description: "Documentation for Standing Order, organized by audience.",
 };
 

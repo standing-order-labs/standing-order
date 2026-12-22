@@ -6,7 +6,7 @@ import { getSiteConfig } from "../../../lib/config";
 import { defaultLocale, getMessages } from "../../../lib/i18n";
 
 export const metadata: Metadata = {
-  title: "Look up a subscription · Standing Order",
+  title: "Look up a subscription",
   description: "See a Standing Order subscription's plan, status and next charge time. Read-only.",
 };
 

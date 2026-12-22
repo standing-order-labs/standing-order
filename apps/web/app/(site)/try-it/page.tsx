@@ -2,7 +2,7 @@ import { getSiteConfig } from "../../../lib/config";
 import { CopyCommand } from "./CopyCommand";
 
 export const metadata = {
-  title: "Try it on testnet — Standing Order",
+  title: "Try it on testnet",
 };
 
 export default function TryItPage() {
