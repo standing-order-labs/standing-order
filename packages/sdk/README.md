@@ -84,18 +84,62 @@ subscriber must approve the contract to spend the token (the token's
 `approve`). See [ALLOWANCE_REVOCATION.md](../../docs/ALLOWANCE_REVOCATION.md)
 for revoking that allowance after cancelling.
 
-### Errors
+### Subscribe with an allowance
 
-Contract errors come back in `result` as an `Err` holding the numeric code.
-`Errors` maps each code to its name, matching the table in
-[ARCHITECTURE.md](../../docs/ARCHITECTURE.md#error-codes).
+`prepareSubscribe` builds both steps: the token `approve` for the contract,
+then `subscribe`. The allowance is the plan amount times `periods` (the first
+period included). Its expiry ledger is the current ledger plus the ledgers
+those periods span at 5 s per ledger, plus a safety margin of
+`DEFAULT_SAFETY_MARGIN_LEDGERS` (17,280 ledgers, about a day) so a late
+keeper charge still fits. It is capped at `MAX_ALLOWANCE_LEDGERS` (3,000,000,
+under the network's maximum entry TTL); `allowance.capped` says when that
+happened, and the subscriber then has to re-approve before it lapses.
 
 ```ts
-import { Errors } from "@standing-order/sdk";
+import { prepareSubscribe, testnetClient } from "@standing-order/sdk";
 
-const res = (await asSubscriber.get_plan({ plan_id: 999_999n })).result;
-if (res.isErr()) console.log(Errors[res.unwrapErr().code as keyof typeof Errors]); // { message: "PlanNotFound" }
+const prepared = await prepareSubscribe({
+  client: testnetClient({ keypair: subscriber }),
+  subscriber: subscriber.publicKey(),
+  planId: 1n,
+  periods: 12,
+});
+console.log(prepared.allowance); // { amount, expirationLedger, capped }
+const subId = await prepared.signAndSend(); // approve, then subscribe
 ```
+
+To sign the steps yourself (for example with a browser wallet), send
+`prepared.steps[0]` (approve) first, then call `prepared.steps[1].simulate()`
+and send it: `subscribe` is left unsimulated because it fails until the
+allowance exists. `computeAllowance` exposes the same arithmetic without any
+network calls. When the bindings include the contract's combined
+`subscribe_with_approval`, `prepareSubscribe` can return it as a single step;
+code that walks `steps` keeps working.
+
+### Errors
+
+`toNamedError` turns a contract failure into a `StandingOrderError` with the
+variant name and code from
+[`errors.rs`](../../contracts/subscription-manager/src/errors.rs). It accepts
+a thrown simulation or submission error (`Error(Contract, #7)`), the value of
+`result.unwrapErr()`, or a bare code. Anything else, such as a network error
+or an unknown code, is returned unchanged.
+
+```ts
+import { isContractError, toNamedError } from "@standing-order/sdk";
+
+try {
+  await (await client.charge({ sub_id: 1n })).signAndSend();
+} catch (err) {
+  const e = toNamedError(err);
+  if (isContractError(e, "NotDue")) console.log("not due yet");
+  else throw e;
+}
+```
+
+`ContractErrorCode` holds the full name → code table. It is written by hand
+because the generated `Errors` table only knows the codes of the deployed
+contract; `npm test -w packages/sdk` fails if it drifts from `errors.rs`.
 
 ### In the browser
 
@@ -113,6 +157,35 @@ const client = new Client({
   signTransaction: wallet.signTransaction,
 });
 ```
+
+## Examples
+
+Four runnable scripts in [`examples/`](examples) cover the full lifecycle on
+testnet. Each reads its configuration from environment variables and never
+prints secret keys.
+
+Prerequisites: Node 20+, `npm install` and `npm run build -w packages/sdk`
+from the repository root, and funded testnet accounts (use
+[Friendbot](https://developers.stellar.org/docs/learn/fundamentals/networks#friendbot)).
+`CONTRACT_ID` and `RPC_URL` optionally override the testnet defaults.
+
+| Script | Run as | Variables |
+| --- | --- | --- |
+| `create-plan.mjs` | merchant | `MERCHANT_SECRET`, optional `AMOUNT`, `PERIOD_SECS`, `TOKEN` |
+| `subscribe.mjs` | subscriber | `SUBSCRIBER_SECRET`, `PLAN_ID`, optional `PERIODS` |
+| `charge.mjs` | anyone (keeper) | `CALLER_SECRET`, `SUB_ID` |
+| `cancel.mjs` | subscriber | `SUBSCRIBER_SECRET`, `SUB_ID` |
+
+```sh
+cd packages/sdk
+MERCHANT_SECRET=S... node examples/create-plan.mjs
+SUBSCRIBER_SECRET=S... PLAN_ID=1 node examples/subscribe.mjs
+CALLER_SECRET=S... SUB_ID=1 node examples/charge.mjs
+SUBSCRIBER_SECRET=S... SUB_ID=1 node examples/cancel.mjs
+```
+
+Contract failures are printed by name, for example
+`contract error: NotDue (#7)`.
 
 ## Regenerating
 

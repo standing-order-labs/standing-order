@@ -13,7 +13,10 @@ import { EMPTY_STATE } from "./state.js";
 type Line = { level: string; msg: string; fields: Record<string, unknown> };
 function recorder(): Logger & { lines: Line[] } {
   const lines: Line[] = [];
-  const at = (level: string) => (msg: string, fields: Record<string, unknown> = {}) => void lines.push({ level, msg, fields });
+  const at =
+    (level: string) =>
+    (msg: string, fields: Record<string, unknown> = {}) =>
+      void lines.push({ level, msg, fields });
   return { lines, debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
 }
 
@@ -32,21 +35,41 @@ function chainWith(simulate?: (subId: bigint) => Promise<ChargeSimulation>): Kee
 describe("reportDryRunCharge", () => {
   it("logs that the charge would succeed, with the resource fee", async () => {
     const log = recorder();
-    const outcome = await reportDryRunCharge(chainWith(async () => ({ ok: true, minResourceFee: "4321" })), 7n, log);
+    const outcome = await reportDryRunCharge(
+      chainWith(async () => ({ ok: true, minResourceFee: "4321" })),
+      7n,
+      log,
+    );
     assert.equal(outcome, "would-succeed");
-    assert.deepEqual(log.lines, [{ level: "info", msg: "dry run: charge would succeed", fields: { subId: 7n, minResourceFee: "4321" } }]);
+    assert.deepEqual(log.lines, [
+      { level: "info", msg: "dry run: charge would succeed", fields: { subId: 7n, minResourceFee: "4321" } },
+    ]);
   });
 
   it("logs that the charge would fail, with the error code and name", async () => {
     const log = recorder();
-    const sim: ChargeSimulation = { ok: false, error: "HostError: Error(Contract, #8)", code: "Contract#8", name: "PaymentFailed" };
-    const outcome = await reportDryRunCharge(chainWith(async () => sim), 7n, log);
+    const sim: ChargeSimulation = {
+      ok: false,
+      error: "HostError: Error(Contract, #8)",
+      code: "Contract#8",
+      name: "PaymentFailed",
+    };
+    const outcome = await reportDryRunCharge(
+      chainWith(async () => sim),
+      7n,
+      log,
+    );
     assert.equal(outcome, "would-fail");
     assert.deepEqual(log.lines, [
       {
         level: "warn",
         msg: "dry run: charge would fail",
-        fields: { subId: 7n, code: "Contract#8", reason: "PaymentFailed", error: "HostError: Error(Contract, #8)" },
+        fields: {
+          subId: 7n,
+          code: "Contract#8",
+          reason: "PaymentFailed",
+          error: "HostError: Error(Contract, #8)",
+        },
       },
     ]);
   });

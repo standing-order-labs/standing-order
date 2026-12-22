@@ -31,6 +31,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run build -w packages/sdk
+      - run: npm test -w packages/sdk
       - name: Generated file is marked and untouched by hand-written code
         run: |
           head -n 1 packages/sdk/src/generated/index.ts | grep -qx "// GENERATED FILE - DO NOT EDIT."

@@ -57,11 +57,12 @@ export interface StartupSummary {
 }
 
 export function createStartupSummary(cfg: Config, statePath: string): StartupSummary {
-  const network = cfg.networkPassphrase === "Public Global Stellar Network ; September 2015"
-    ? "public"
-    : cfg.networkPassphrase === "Test SDF Network ; September 2015"
-      ? "testnet"
-      : "custom";
+  const network =
+    cfg.networkPassphrase === "Public Global Stellar Network ; September 2015"
+      ? "public"
+      : cfg.networkPassphrase === "Test SDF Network ; September 2015"
+        ? "testnet"
+        : "custom";
 
   return {
     network,
@@ -158,11 +159,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const rawHealthHost = env["HEALTH_HOST"]?.trim();
   const healthHost = rawHealthHost && rawHealthHost.length > 0 ? rawHealthHost : DEFAULT_HEALTH_HOST;
   const rpcMaxAttempts = positiveInt(env, "RPC_MAX_ATTEMPTS", DEFAULT_RPC_MAX_ATTEMPTS);
-  const rpcRetryBaseDelayMs = positiveInt(
-    env,
-    "RPC_RETRY_BASE_DELAY_MS",
-    DEFAULT_RPC_RETRY_BASE_DELAY_MS,
-  );
+  const rpcRetryBaseDelayMs = positiveInt(env, "RPC_RETRY_BASE_DELAY_MS", DEFAULT_RPC_RETRY_BASE_DELAY_MS);
   const maxDelayFallback = Math.max(DEFAULT_RPC_RETRY_MAX_DELAY_MS, rpcRetryBaseDelayMs);
   const rpcRetryMaxDelayMs = positiveInt(env, "RPC_RETRY_MAX_DELAY_MS", maxDelayFallback);
   if (rpcRetryMaxDelayMs < rpcRetryBaseDelayMs) {

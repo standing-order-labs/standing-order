@@ -181,8 +181,7 @@ async function main(): Promise<number> {
   await assertSameNetwork(chain, cfg.networkPassphrase);
 
   // Fees come out of the keeper's own account; warn before it runs dry (#158).
-  const watchBalance = () =>
-    checkBalance(chain, chain.publicKey, cfg.minBalanceXlm, cfg.networkPassphrase, logger);
+  const watchBalance = () => checkBalance(chain, chain.publicKey, cfg.minBalanceXlm, cfg.networkPassphrase, logger);
   await watchBalance();
   const balanceTimer = flags.once ? undefined : setInterval(() => void watchBalance(), BALANCE_CHECK_INTERVAL_MS);
   balanceTimer?.unref();
@@ -261,12 +260,16 @@ async function main(): Promise<number> {
     while (!stopping) {
       // Each contract's tick and save are isolated: one failing doesn't stop the others.
       const pass = summarizePass(
-        await runPass(contracts, { ...cfg, dryRun: effectiveDryRun }, {
-          forceBackfill: flags.forceBackfill,
-          shouldStop: () => stopping,
-          failureThreshold: cfg.failureThreshold,
-          backoffCapTicks: backoffCapTicks(cfg.pollIntervalMs),
-        }),
+        await runPass(
+          contracts,
+          { ...cfg, dryRun: effectiveDryRun },
+          {
+            forceBackfill: flags.forceBackfill,
+            shouldStop: () => stopping,
+            failureThreshold: cfg.failureThreshold,
+            backoffCapTicks: backoffCapTicks(cfg.pollIntervalMs),
+          },
+        ),
       );
       lastResult = pass.result;
       lastError = pass.error;
@@ -276,7 +279,9 @@ async function main(): Promise<number> {
         health.recordTickFailure(new Error(pass.error));
       }
       // Liveness for the container HEALTHCHECK: the loop is still turning.
-      await touchHeartbeat(heartbeatPath()).catch((err) => logger.warn("heartbeat write failed", { error: errorMessage(err) }));
+      await touchHeartbeat(heartbeatPath()).catch((err) =>
+        logger.warn("heartbeat write failed", { error: errorMessage(err) }),
+      );
       if (flags.once || stopping) {
         break;
       }

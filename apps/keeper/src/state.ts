@@ -74,10 +74,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typ
 
 function invalidState(path: string, err: unknown): Error {
   const reason = err instanceof Error ? err.message : String(err);
-  return new Error(
-    `Invalid keeper state file ${path}: ${reason}. Delete the file to start fresh.`,
-    { cause: err },
-  );
+  return new Error(`Invalid keeper state file ${path}: ${reason}. Delete the file to start fresh.`, { cause: err });
 }
 
 export async function loadState(path: string): Promise<KeeperState> {
@@ -108,7 +105,10 @@ export async function loadState(path: string): Promise<KeeperState> {
       : [],
     // Files written before #163/#164 have none of these: start them empty.
     plans: isRecord(state.plans)
-      ? Object.fromEntries(Object.entries(state.plans).filter(([, v]) => typeof v === "string")) as Record<string, string>
+      ? (Object.fromEntries(Object.entries(state.plans).filter(([, v]) => typeof v === "string")) as Record<
+          string,
+          string
+        >)
       : {},
     failures: isRecord(state.failures)
       ? (Object.fromEntries(
