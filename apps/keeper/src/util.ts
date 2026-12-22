@@ -3,7 +3,16 @@ export function sleep(ms: number): Promise<void> {
 }
 
 export function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  if (err instanceof Error) {
+    return err.message;
+  }
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.length > 0) {
+      return msg;
+    }
+  }
+  return String(err);
 }
 
 /**

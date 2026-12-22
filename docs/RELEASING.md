@@ -4,7 +4,7 @@ Releases are cut by a maintainer. Every release updates the contract version, th
 
 ## Steps
 
-1. **Bump versions.** Change the workspace version in `Cargo.toml` and the number returned by `version()` in `contracts/subscription-manager/src/lib.rs`. Keep them in step.
+1. **Bump versions.** Change the workspace version in `Cargo.toml` and the number returned by `version()` in `contracts/subscription-manager/src/lib.rs`. Keep them in step with the pinned `version_is_pinned_to_release` test in `contracts/subscription-manager/src/test.rs`.
 2. **Update `CHANGELOG.md`** with a section for the release that links merged pull requests.
 3. **Run the checks** from `docs/DEVELOPMENT.md` and wait for CI to pass on the release pull request.
 4. **Merge** the release pull request into `main`.

@@ -16,7 +16,7 @@ cargo test --package subscription-manager resource_usage -- --nocapture
 
 Each test prints a line like:
 
-```
+```text
 subscribe (small state): 1234567 instructions, 234567 mem_bytes
 ```
 
