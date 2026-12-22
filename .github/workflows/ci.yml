@@ -12,6 +12,24 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  test-matrix:
+    name: Rust tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-tests-${{ matrix.os }}
+      - name: Run workspace tests
+        run: cargo test --workspace
+
   check:
     runs-on: ubuntu-latest
     steps:
