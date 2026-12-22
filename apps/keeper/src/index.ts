@@ -1,6 +1,6 @@
 import { StellarChain, type KeeperChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
-import { loadConfig } from "./config.js";
+import { createStartupSummary, loadConfig } from "./config.js";
 import { reconcile, tick } from "./keeper.js";
 import { logger } from "./logger.js";
 import { loadState, saveState } from "./state.js";
@@ -21,6 +21,7 @@ async function main(): Promise<void> {
   }
 
   const state = await loadState(flags.statePath);
+  logger.info("keeper configuration", createStartupSummary({ ...cfg, dryRun: effectiveDryRun }, flags.statePath));
   logger.info("keeper started", {
     contract: cfg.contractId,
     keeper: chain.publicKey,
