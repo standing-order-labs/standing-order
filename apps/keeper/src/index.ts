@@ -1,16 +1,18 @@
-import { StellarChain, type KeeperChain } from "./chain.js";
+import { StellarChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
 import { loadConfig } from "./config.js";
-import { reconcile, tick } from "./keeper.js";
+import { openContracts, reconcileAll, runPass } from "./contracts.js";
 import { logger } from "./logger.js";
-import { loadState, saveState } from "./state.js";
+import { saveState } from "./state.js";
 import { errorMessage, sleep } from "./util.js";
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
   const flags = parseFlags(process.argv.slice(2));
   const effectiveDryRun = flags.dryRun || cfg.dryRun;
-  const chain = new StellarChain(cfg);
+  // One chain client per contract, all paying fees from the same keeper account.
+  const makeChain = (contractId: string) => new StellarChain({ ...cfg, contractId });
+  const keeperPublicKey = makeChain(cfg.contractId).publicKey;
 
   let stopping = false;
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -20,40 +22,35 @@ async function main(): Promise<void> {
     });
   }
 
-  const state = await loadState(flags.statePath);
-  logger.info("keeper started", {
-    contract: cfg.contractId,
-    keeper: chain.publicKey,
-    dryRun: effectiveDryRun,
-    once: flags.once,
-    cursor: state.cursor,
-    candidates: state.candidates.length,
-    statePath: flags.statePath,
-  });
+  const contracts = await openContracts(cfg.contractIds, flags.statePath, cfg.perContractState, makeChain, logger);
+  for (const c of contracts) {
+    c.log.info("keeper started", {
+      keeper: keeperPublicKey,
+      dryRun: effectiveDryRun,
+      once: flags.once,
+      cursor: c.state.cursor,
+      candidates: c.state.candidates.length,
+      statePath: c.statePath,
+    });
+  }
 
   if (flags.reconcile) {
-    await reconcile(chain as StellarChain & KeeperChain & { subscriptionCount(): Promise<bigint> }, state, logger);
-    await saveState(flags.statePath, state);
+    await reconcileAll(contracts);
   }
 
   do {
-    try {
-      const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
-        forceBackfill: flags.forceBackfill,
-      });
-      await saveState(flags.statePath, state);
-      logger.info("tick complete", { ...result });
-    } catch (err) {
-      logger.error("tick failed", { error: errorMessage(err) });
-    }
+    // Each contract's tick and save are isolated: one failing doesn't stop the others.
+    await runPass(contracts, { ...cfg, dryRun: effectiveDryRun }, { forceBackfill: flags.forceBackfill });
     if (flags.once || stopping) {
       break;
     }
     await sleep(cfg.pollIntervalMs);
   } while (!stopping);
 
-  await saveState(flags.statePath, state).catch(() => undefined);
-  logger.info("keeper stopped", { cursor: state.cursor });
+  for (const c of contracts) {
+    await saveState(c.statePath, c.state).catch(() => undefined);
+    c.log.info("keeper stopped", { cursor: c.state.cursor });
+  }
 }
 
 main().catch((err) => {

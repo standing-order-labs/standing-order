@@ -9,6 +9,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import type { Config } from "./config.js";
+import { firstLine, parseSimulationError } from "./contract-errors.js";
 import { sleep } from "./util.js";
 
 /** Contract events the keeper cares about, as emitted by subscription-manager. */
@@ -48,6 +49,46 @@ export interface KeeperChain {
   getEvents(fromLedger: number, toLedger: number): Promise<EventPage>;
   isDue(subId: bigint): Promise<boolean>;
   charge(subId: bigint): Promise<string>;
+  /**
+   * Simulates `charge` exactly as a real charge would, without signing or
+   * sending anything. Used by dry-run mode; optional so simple fakes can omit it.
+   */
+  simulateCharge?(subId: bigint): Promise<ChargeSimulation>;
+}
+
+/** Expected outcome of a charge, from simulating it. */
+export type ChargeSimulation =
+  | { ok: true; /** Resource fee the simulation asked for, in stroops. */ minResourceFee: string }
+  | {
+      ok: false;
+      /** First line of the simulation error (no diagnostic event log). */
+      error: string;
+      /** e.g. `"Contract#8"`, when the error carries a code. */
+      code?: string;
+      /** Contract error name for `code`, e.g. `"PaymentFailed"`. */
+      name?: string;
+    };
+
+/** The RPC calls `StellarChain` makes. `rpc.Server` satisfies it; tests pass a fake. */
+export type ChainRpc = Pick<
+  rpc.Server,
+  "getAccount" | "simulateTransaction" | "sendTransaction" | "getTransaction" | "getLatestLedger" | "getEvents"
+>;
+
+export interface StellarChainOptions {
+  /** RPC client to use instead of `new rpc.Server(cfg.rpcUrl)`. */
+  server?: ChainRpc;
+  /** How many times to poll `getTransaction` before giving up (default 30). */
+  confirmAttempts?: number;
+  /** Delay between polls (default: 1 second via `util.sleep`). */
+  wait?: () => Promise<void>;
+}
+
+/** Error message for a failed simulation, with the contract error name when known. */
+function simulationFailure(method: string, error: string): string {
+  const parsed = parseSimulationError(error);
+  const suffix = parsed?.name ? ` (${parsed.name})` : "";
+  return `simulation of ${method} failed: ${firstLine(error)}${suffix}`;
 }
 
 const EVENT_NAMES: KeeperEventName[] = [
@@ -99,14 +140,18 @@ function toKeeperEvent(
 }
 
 export class StellarChain implements KeeperChain {
-  private readonly server: rpc.Server;
+  private readonly server: ChainRpc;
   private readonly keypair: Keypair;
   private readonly contract: Contract;
   private readonly networkPassphrase: string;
   private readonly contractId: string;
+  private readonly confirmAttempts: number;
+  private readonly wait: () => Promise<void>;
 
-  constructor(cfg: Config) {
-    this.server = new rpc.Server(cfg.rpcUrl, { allowHttp: cfg.rpcUrl.startsWith("http://") });
+  constructor(cfg: Config, opts: StellarChainOptions = {}) {
+    this.server = opts.server ?? new rpc.Server(cfg.rpcUrl, { allowHttp: cfg.rpcUrl.startsWith("http://") });
+    this.confirmAttempts = opts.confirmAttempts ?? 30;
+    this.wait = opts.wait ?? (() => sleep(1000));
     this.keypair = Keypair.fromSecret(cfg.keeperSecret);
     this.contract = new Contract(cfg.contractId);
     this.contractId = cfg.contractId;
@@ -132,7 +177,7 @@ export class StellarChain implements KeeperChain {
     const tx = await this.buildTx(method, args);
     const sim = await this.server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim)) {
-      throw new Error(`simulation of ${method} failed: ${sim.error}`);
+      throw new Error(simulationFailure(method, sim.error));
     }
     if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
       throw new Error(`simulation of ${method} returned no result`);
@@ -142,18 +187,25 @@ export class StellarChain implements KeeperChain {
 
   private async write(method: string, args: xdr.ScVal[]): Promise<string> {
     const tx = await this.buildTx(method, args);
-    const prepared = await this.server.prepareTransaction(tx);
+    // Same as `server.prepareTransaction(tx)` (simulate, then assemble), split
+    // so a failed simulation reports its contract error like `read` does.
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) {
+      throw new Error(simulationFailure(method, sim.error));
+    }
+    const prepared = rpc.assembleTransaction(tx, sim).build();
     prepared.sign(this.keypair);
     const sent = await this.server.sendTransaction(prepared);
     if (sent.status === "ERROR" || sent.status === "TRY_AGAIN_LATER") {
-      throw new Error(`sendTransaction for ${method} returned ${sent.status}`);
+      const code = sent.errorResult?.result.type;
+      throw new Error(`sendTransaction for ${method} returned ${sent.status}${code ? ` (${code})` : ""}`);
     }
     await this.waitForTx(sent.hash);
     return sent.hash;
   }
 
   private async waitForTx(hash: string): Promise<void> {
-    for (let attempt = 0; attempt < 30; attempt++) {
+    for (let attempt = 0; attempt < this.confirmAttempts; attempt++) {
       const res = await this.server.getTransaction(hash);
       if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) {
         return;
@@ -161,7 +213,7 @@ export class StellarChain implements KeeperChain {
       if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
         throw new Error(`transaction ${hash} failed on-chain`);
       }
-      await sleep(1000);
+      await this.wait();
     }
     throw new Error(`transaction ${hash} was not confirmed in time`);
   }
@@ -228,5 +280,18 @@ export class StellarChain implements KeeperChain {
 
   async charge(subId: bigint): Promise<string> {
     return this.write("charge", [nativeToScVal(subId, { type: "u64" })]);
+  }
+
+  /**
+   * Builds the same `charge` transaction `charge()` would and simulates it.
+   * Nothing is signed or sent: the transaction never leaves this method.
+   */
+  async simulateCharge(subId: bigint): Promise<ChargeSimulation> {
+    const tx = await this.buildTx("charge", [nativeToScVal(subId, { type: "u64" })]);
+    const sim = await this.server.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) {
+      return { ok: false, error: firstLine(sim.error), ...parseSimulationError(sim.error) };
+    }
+    return { ok: true, minResourceFee: sim.minResourceFee };
   }
 }

@@ -1,5 +1,6 @@
 import type { KeeperChain, KeeperEvent } from "./chain.js";
 import type { Config } from "./config.js";
+import { reportDryRunCharge } from "./dry-run.js";
 import type { Logger } from "./logger.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
@@ -77,7 +78,7 @@ export async function tick(
     result.due++;
 
     if (cfg.dryRun) {
-      log.info("dry run: subscription is due", { subId });
+      await reportDryRunCharge(chain, subId, log);
       continue;
     }
 

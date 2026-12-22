@@ -1,9 +1,15 @@
 import { StrKey } from "@stellar/stellar-sdk";
+import { contractIdsFromEnv } from "./contracts.js";
 
 export interface Config {
   rpcUrl: string;
   networkPassphrase: string;
+  /** First (or only) contract id; see `contractIds`. */
   contractId: string;
+  /** Every contract this keeper serves: `CONTRACT_IDS`, or `[CONTRACT_ID]`. */
+  contractIds: string[];
+  /** True when `CONTRACT_IDS` was used: each contract gets its own state file. */
+  perContractState: boolean;
   keeperSecret: string;
   pollIntervalMs: number;
   maxChargesPerTick: number;
@@ -31,10 +37,8 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const contractId = required(env, "CONTRACT_ID");
-  if (!StrKey.isValidContract(contractId)) {
-    throw new Error(`${contractId} is not a valid CONTRACT_ID (expected a C... contract address)`);
-  }
+  const contractIds = contractIdsFromEnv(env);
+  const contractId = contractIds[0]!;
 
   const keeperSecret = required(env, "KEEPER_SECRET");
   if (!StrKey.isValidEd25519SecretSeed(keeperSecret)) {
@@ -45,6 +49,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
     contractId,
+    contractIds,
+    perContractState: Boolean(env["CONTRACT_IDS"]?.trim()),
     keeperSecret,
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),

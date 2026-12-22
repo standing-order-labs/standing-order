@@ -21,11 +21,19 @@ stellar keys secret keeper
 ## Run
 
 ```bash
-DRY_RUN=true npm run once -w apps/keeper   # log due subscriptions, send nothing
+DRY_RUN=true npm run once -w apps/keeper   # simulate due charges, send nothing
 npm run once -w apps/keeper -- --dry-run
 npm run dev -w apps/keeper                 # poll forever (tsx)
 npm run build -w apps/keeper && npm run start -w apps/keeper
 ```
+
+**Dry run.** With `--dry-run` or `DRY_RUN=true`, the keeper does everything a real pass does except submit: for each due subscription it builds the same `charge` transaction and simulates it on the RPC, then logs the expected result. Nothing is signed or sent, so the keeper account pays nothing and its sequence number doesn't change. Each due subscription produces one line:
+
+| Log line | Meaning |
+| --- | --- |
+| `dry run: charge would succeed` (`info`, with `minResourceFee`) | A real pass would charge it. |
+| `dry run: charge would fail` (`warn`, with `code` such as `Contract#8` and `reason` such as `PaymentFailed`) | A real pass would fail with this contract error; `reason` is the error name from `contracts/subscription-manager/src/errors.rs`. Common ones: `PaymentFailed` (allowance or balance too low), `ContractPaused`. |
+| `dry run: charge simulation failed` (`warn`, with `error`) | The simulation itself couldn't run, for example the RPC was unreachable. |
 
 ## Run with Docker
 
@@ -176,6 +184,18 @@ Because writes are atomic, a crash mid-tick leaves the previous state intact and
 | `--force-backfill` flag | Re-runs the bootstrap scan even when a cursor exists. |
 
 The RPC's event retention window is network-defined; production deployments should either run the keeper continuously or schedule `--reconcile` periodically to guarantee no subscription is missed.
+
+### Several contracts in one process
+
+Set `CONTRACT_IDS` to a comma-separated list of contract ids to serve several deployments (for example several testnet instances) from one keeper process. `CONTRACT_ID` keeps working for a single contract; setting both is a configuration error.
+
+```bash
+CONTRACT_IDS=CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4,CC35ZGUDYXYVX3JLP4WK5SS4WTTY45ZLI6V53YY7DFOTJACCK5BTN56D
+```
+
+- **Own state file per contract**, derived from its id next to `KEEPER_STATE_PATH`: `.keeper-state.json` becomes `.keeper-state.<CONTRACT_ID>.json`. With `CONTRACT_ID` the path is used unchanged, so existing deployments keep their cursor. To move a single-contract deployment to `CONTRACT_IDS` without a new bootstrap scan, rename its file to the derived name first.
+- **Failures are isolated.** Each pass handles the contracts in order. If one contract's tick, reconcile or state save fails, the error is logged with its `contract` and the next contract still runs. A contract whose state file can't be loaded is skipped with an error, and the others start; the keeper exits only if none can be loaded.
+- **Shared settings.** Every log line carries a `contract` field. One `KEEPER_SECRET` pays the fees for all contracts, so fund it accordingly. `MAX_CHARGES_PER_TICK` applies to each contract separately.
 
 ### Running with indexing
 
