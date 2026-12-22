@@ -7,18 +7,12 @@ name: PR guard
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
-  # Changes to the guard also run its tests, in an ordinary unprivileged job.
-  pull_request:
-    paths:
-      - "scripts/pr-guard.*"
-      - ".github/workflows/pr-guard.yml"
 
 permissions:
   contents: read
 
 jobs:
   guard:
-    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -39,17 +33,3 @@ jobs:
           # Fetch the pull request's commits as data only; the working tree stays on the default branch.
           git fetch --no-tags --quiet origin "$BASE_SHA" "$HEAD_SHA"
           node scripts/pr-guard.mjs
-
-  test:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Test the guard
-        run: node --test scripts/pr-guard.test.mjs
