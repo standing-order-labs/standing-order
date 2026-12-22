@@ -4444,6 +4444,72 @@ mod schedule {
     }
 }
 
+mod pagination_properties {
+    use proptest::prelude::*;
+    use soroban_sdk::Env;
+
+    use super::{allow_test_token, new_plan, setup};
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        /// Both list entrypoints remain safe and bounded for arbitrary offsets
+        /// and limits, including explicit values at the u32 boundaries.
+        #[test]
+        fn prop_list_pages_handle_arbitrary_start_and_limit(start in any::<u32>(), limit in any::<u32>()) {
+            let env = Env::default();
+            let c = setup(&env);
+            allow_test_token(&c);
+
+            let plan_1 = new_plan(&c);
+            let plan_2 = new_plan(&c);
+            let plan_3 = new_plan(&c);
+            c.client.subscribe(&c.subscriber, &plan_1);
+            c.client.subscribe(&c.subscriber, &plan_2);
+            c.client.subscribe(&c.subscriber, &plan_3);
+
+            let plan_ids = [plan_1, plan_2, plan_3];
+            let subscription_ids = [1_u64, 2, 3];
+            let cases = [
+                (start, limit),
+                (0, 0),
+                (1, 1),
+                (3, u32::MAX),
+                (u32::MAX - 1, u32::MAX),
+                (u32::MAX, u32::MAX),
+            ];
+
+            for (start, limit) in cases {
+                let start_wide = u64::from(start);
+                let end_wide = start_wide.saturating_add(u64::from(limit));
+                let mut expected_plans = soroban_sdk::Vec::new(&env);
+                for (index, id) in plan_ids.iter().enumerate() {
+                    let index = index as u64;
+                    if index >= start_wide && index < end_wide {
+                        expected_plans.push_back(*id);
+                    }
+                }
+                let plans = c.client.list_plans(&c.merchant, &start, &limit);
+                prop_assert!(plans.len() <= limit);
+                prop_assert!(u64::from(plans.len()) <= 3_u64.saturating_sub(start_wide));
+                prop_assert_eq!(plans, expected_plans);
+
+                let mut expected_subscriptions = soroban_sdk::Vec::new(&env);
+                for (index, id) in subscription_ids.iter().enumerate() {
+                    let index = index as u64;
+                    if index >= start_wide && index < end_wide {
+                        expected_subscriptions.push_back(*id);
+                    }
+                }
+                let subscriptions = c.client.list_subscriptions(&c.subscriber, &start, &limit);
+                prop_assert!(subscriptions.len() <= limit);
+                prop_assert!(u64::from(subscriptions.len()) <= 3_u64.saturating_sub(start_wide));
+                prop_assert_eq!(subscriptions, expected_subscriptions);
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------- resource usage
 
 /// Measures CPU instructions and memory for `subscribe`, `charge` and
