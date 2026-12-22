@@ -7,7 +7,7 @@ import { ALERT_MIN_INTERVAL_MS, FailureAlerter, alertConfigFromEnv, alertErrorCo
 import type { EventPage, KeeperChain } from "./chain.js";
 import { tick } from "./keeper.js";
 import type { Logger } from "./logger.js";
-import { EMPTY_STATE } from "./state.js";
+import { emptyState } from "./state.js";
 
 const KEEPER = "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H";
 const SECRET_URL = "https://hooks.example.com/services/T000/B000/s3cr3t-token?key=abc";
@@ -16,7 +16,7 @@ type Line = { level: string; msg: string; fields: Record<string, unknown> };
 function recorder(): Logger & { lines: Line[] } {
   const lines: Line[] = [];
   const at = (level: string) => (msg: string, fields: Record<string, unknown> = {}) => void lines.push({ level, msg, fields });
-  return { lines, info: at("info"), warn: at("warn"), error: at("error") };
+  return { lines, debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
 }
 
 type Call = { url: string; init: RequestInit };
@@ -199,7 +199,7 @@ describe("tick reports each subscription's outcome", () => {
       },
     };
     const seen: [string, boolean, string?][] = [];
-    const state = { ...EMPTY_STATE, cursor: 10, candidates: ["1", "2", "3", "4"] };
+    const state = { ...emptyState(), cursor: 10, candidates: ["1", "2", "3", "4"] };
     await tick(chain, state, { maxChargesPerTick: 25, dryRun: false }, recorder(), {
       onOutcome: (id, o) => void seen.push(o.ok ? [id.toString(), true] : [id.toString(), false, alertErrorCode(o.error)]),
     });
@@ -221,9 +221,9 @@ describe("tick reports each subscription's outcome", () => {
         throw new Error("sendTransaction for charge returned TRY_AGAIN_LATER");
       },
     };
-    const state = { ...EMPTY_STATE, cursor: 10, candidates: ["9"] };
+    const state = { ...emptyState(), cursor: 10, candidates: ["9"] };
     for (let i = 0; i < 3; i++) {
-      await tick(chain, state, { maxChargesPerTick: 25, dryRun: false }, recorder(), { onOutcome: alerter.record });
+      await tick(chain, state, { maxChargesPerTick: 25, dryRun: false, rpcMaxAttempts: 1 }, recorder(), { onOutcome: alerter.record });
     }
     await alerter.flush();
     assert.equal(web.calls.length, 1);
