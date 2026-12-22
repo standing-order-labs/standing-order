@@ -2,6 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "module": "CommonJS",
-    "outDir": "dist/cjs"
+    "moduleResolution": "Bundler",
+    "declaration": false,
+    "outDir": "./dist/cjs"
   }
 }

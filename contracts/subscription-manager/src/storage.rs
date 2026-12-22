@@ -1,4 +1,4 @@
-use soroban_sdk::{Address, Env, Vec};
+use soroban_sdk::{Address, BytesN, Env, Vec};
 
 use crate::{
     types::{DataKey, Plan, Subscription},
@@ -15,21 +15,22 @@ pub fn extend_instance(env: &Env) {
         .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
-fn next_id(env: &Env, key: &DataKey) -> u64 {
-    let id: u64 = env.storage().instance().get(key).unwrap_or(0u64) + 1;
+fn next_id(env: &Env, key: &DataKey) -> Result<u64, Error> {
+    let current: u64 = env.storage().instance().get(key).unwrap_or(0u64);
+    let id = current.checked_add(1).ok_or(Error::IdExhausted)?;
     env.storage().instance().set(key, &id);
-    id
+    Ok(id)
 }
 
 fn count(env: &Env, key: &DataKey) -> u64 {
     env.storage().instance().get(key).unwrap_or(0u64)
 }
 
-pub fn next_plan_id(env: &Env) -> u64 {
+pub fn next_plan_id(env: &Env) -> Result<u64, Error> {
     next_id(env, &DataKey::PlanCount)
 }
 
-pub fn next_sub_id(env: &Env) -> u64 {
+pub fn next_sub_id(env: &Env) -> Result<u64, Error> {
     next_id(env, &DataKey::SubCount)
 }
 
@@ -285,4 +286,25 @@ pub fn clear_pending_merchant(env: &Env, plan_id: u64) {
     env.storage()
         .persistent()
         .remove(&DataKey::PendingMerchant(plan_id));
+}
+
+/// A plan's off-chain terms hash, if the merchant has set one. Stored
+/// separately from `Plan` so adding it never changes `Plan`'s storage shape.
+pub fn get_plan_metadata_hash(env: &Env, plan_id: u64) -> Option<BytesN<32>> {
+    let key = DataKey::PlanMetadataHash(plan_id);
+    let hash: Option<BytesN<32>> = env.storage().persistent().get(&key);
+    if hash.is_some() {
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    hash
+}
+
+pub fn set_plan_metadata_hash(env: &Env, plan_id: u64, hash: &BytesN<32>) {
+    let key = DataKey::PlanMetadataHash(plan_id);
+    env.storage().persistent().set(&key, hash);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }

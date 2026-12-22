@@ -1,10 +1,13 @@
-import { getSiteConfig } from "../../lib/config";
+import { getSiteConfig } from "../../../lib/config";
+
+export const metadata = { title: "Network status" };
 
 export const revalidate = 30;
 
 interface RpcHealth {
   status?: string;
   latestLedger?: number;
+  sequence?: number;
 }
 
 interface StatusResult {
@@ -59,7 +62,7 @@ async function getStatus(): Promise<StatusResult> {
       rpcUrl,
       checkedAt,
       health: health.status === "healthy" ? "ok" : "error",
-      latestLedger: ledger.latestLedger ?? null,
+      latestLedger: ledger.sequence ?? health.latestLedger ?? null,
       message: null,
     };
   } catch (error) {

@@ -1,25 +1,46 @@
 import { contractUrl, type SiteConfig } from "../lib/config";
+import { getContractChainInfo } from "../lib/contract";
+import type { Messages } from "../lib/i18n";
+import { CopyIdButton } from "./CopyIdButton";
 
-export function ContractCard({ config }: { config: SiteConfig }) {
+export async function ContractCard({
+  config,
+  messages,
+}: {
+  config: SiteConfig;
+  messages: Messages["contractCard"];
+}) {
   const url = contractUrl(config);
+  const chainInfo = config.contractId ? await getContractChainInfo(config) : null;
   return (
     <section aria-labelledby="contract-heading" className="card">
-      <h2 id="contract-heading">Live contract</h2>
+      <h2 id="contract-heading">{messages.heading}</h2>
       <dl>
-        <dt>Network</dt>
+        <dt>{messages.network}</dt>
         <dd>{config.network}</dd>
-        <dt>Contract ID</dt>
+        <dt>{messages.contractId}</dt>
         <dd>
           {config.contractId ? (
-            <code>{config.contractId}</code>
+            <span className="contract-id">
+              <code>{config.contractId}</code>
+              <CopyIdButton value={config.contractId} />
+            </span>
           ) : (
-            <em>Not configured. Set NEXT_PUBLIC_CONTRACT_ID.</em>
+            <em>{messages.notConfigured}</em>
           )}
+        </dd>
+        <dt>{messages.version}</dt>
+        <dd>
+          {chainInfo?.version != null ? chainInfo.version : <em>{chainInfo?.error ?? messages.unavailable}</em>}
+        </dd>
+        <dt>{messages.admin}</dt>
+        <dd>
+          {chainInfo?.admin ? <code>{chainInfo.admin}</code> : <em>{chainInfo?.error ?? messages.unavailable}</em>}
         </dd>
       </dl>
       {url ? (
         <a href={url} rel="noreferrer">
-          View on the explorer
+          {messages.viewOnExplorer}
         </a>
       ) : null}
     </section>

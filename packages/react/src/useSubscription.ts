@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AsyncState, MinimalStandingOrderClient } from "./types";
-import type { Subscription } from "@standing-order/sdk";
+import type { AsyncState, MinimalStandingOrderClient } from "./types.js";
+import type { SubscriptionSummary } from "@standing-order/sdk";
 
 export function useSubscription(
   client: MinimalStandingOrderClient,
   subscriptionId: string | null,
-): AsyncState<Subscription> {
-  const [data, setData] = useState<Subscription | null>(null);
+): AsyncState<SubscriptionSummary> {
+  const [data, setData] = useState<SubscriptionSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [version, setVersion] = useState(0);
@@ -26,7 +26,7 @@ export function useSubscription(
     client
       .getSubscription(subscriptionId)
       .then((result) => {
-        if (!cancelled) setData(result as Subscription);
+        if (!cancelled) setData(result as SubscriptionSummary);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err : new Error(String(err)));

@@ -1,3 +1,3 @@
-export { usePlan } from "./usePlan";
-export { useSubscription } from "./useSubscription";
-export type { AsyncState, MinimalStandingOrderClient } from "./types";
+export { usePlan } from "./usePlan.js";
+export { useSubscription } from "./useSubscription.js";
+export type { AsyncState, MinimalStandingOrderClient } from "./types.js";

@@ -1,0 +1,67 @@
+{
+  "banner": {
+    "text": "Solo testnet. Standing Order no ha sido auditado. No lo uses con fondos reales."
+  },
+  "home": {
+    "title": "Standing Order",
+    "intro": "Pagos recurrentes basados en extracción para Stellar. Los comercios publican planes, los suscriptores se unen una sola vez y cualquiera puede activar cada pago vencido. Los fondos se mueven directamente del suscriptor al comercio, y el contrato nunca retiene saldo.",
+    "tryItLink": "Configura una billetera de testnet para probarlo →",
+    "tryItCliLink": "Llama al contrato desde la línea de comandos (en inglés) →"
+  },
+  "contractCard": {
+    "heading": "Contrato en vivo",
+    "network": "Red",
+    "contractId": "ID del contrato",
+    "version": "Versión del contrato",
+    "admin": "Administrador",
+    "unavailable": "No disponible",
+    "notConfigured": "No configurado. Define NEXT_PUBLIC_CONTRACT_ID.",
+    "viewOnExplorer": "Ver en el explorador"
+  },
+  "howItWorks": {
+    "heading": "Cómo funciona",
+    "steps": [
+      { "title": "Un comercio publica un plan", "text": "El plan fija el token, el monto y el período." },
+      {
+        "title": "Un suscriptor se une una sola vez",
+        "text": "Aprueba una asignación del token y se suscribe. El primer período se paga directamente al comercio."
+      },
+      {
+        "title": "Cualquiera activa cada pago vencido",
+        "text": "Un keeper llama a charge cuando un período ha vencido. El contrato mueve fondos del suscriptor al comercio y nunca retiene saldo."
+      },
+      {
+        "title": "El suscriptor puede cancelar en cualquier momento",
+        "text": "Cancelar detiene los cargos futuros, incluso mientras el contrato está pausado."
+      }
+    ]
+  },
+  "allowlist": {
+    "heading": "Verifica si un token está en la lista permitida",
+    "description": "Esto solo simula una llamada de solo lectura. No se firma ni se envía nada.",
+    "label": "Dirección del contrato del token",
+    "submit": "Verificar",
+    "invalid": "Esa no es una dirección de contrato válida.",
+    "allowed": "Permitido — este token puede usarse en un plan.",
+    "notAllowed": "No permitido — el administrador no ha agregado este token.",
+    "error": "No se pudo verificar el token"
+  },
+  "tryIt": {
+    "title": "Pruébalo en testnet",
+    "intro": "Esta página solo explica cómo preparar una billetera de testnet. No solicita ninguna conexión ni permiso de billetera.",
+    "installHeading": "1. Instala Freighter",
+    "networkHeading": "2. Cambia a Test Net",
+    "fundHeading": "3. Financia la cuenta con Friendbot",
+    "outro": "Una vez que Freighter esté en Test Net y financiada, estás listo para usar el contrato de demostración — esta página no solicita ninguna conexión."
+  },
+  "footer": {
+    "source": "Código fuente",
+    "docs": "Documentación (en inglés)",
+    "architecture": "Arquitectura",
+    "threatModel": "Modelo de amenazas",
+    "security": "Política de seguridad"
+  },
+  "language": {
+    "switchTo": "English"
+  }
+}

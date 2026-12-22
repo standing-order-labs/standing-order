@@ -285,3 +285,26 @@ current merchant. The plan's token, amount and period are unchanged.
   }
 }
 ```
+
+## `PlanMetadataHashSet`
+
+Emitted by `set_plan_metadata_hash` after the plan's merchant sets or
+replaces the 32-byte hash of its off-chain terms document. A second call for
+the same plan emits this event again with the new hash; there is no separate
+"removed" event, since the setter only replaces, never clears.
+
+| Location | Field | Soroban type |
+| --- | --- | --- |
+| Topic 0 | fixed event name: `plan_metadata_hash_set` | `Symbol` |
+| Topic 1 | `plan_id` | `u64` |
+| Data | `hash` | `BytesN<32>` |
+
+```json
+{
+  "event": "plan_metadata_hash_set",
+  "topics": ["plan_metadata_hash_set", "1"],
+  "data": {
+    "hash": "<64-hex-char SHA-256 digest of the terms document>"
+  }
+}
+```

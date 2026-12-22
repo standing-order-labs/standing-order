@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import "./globals.css";
+import "../globals.css";
 
 const SITE_DESCRIPTION =
   "Non-custodial recurring payments on Stellar. A testnet demo of the Standing Order Soroban contract.";

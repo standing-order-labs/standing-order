@@ -26,6 +26,28 @@ the same check locally from the repository root:
 npx --yes markdownlint-cli2@0.24.2 "**/*.md" "#node_modules" "#target"
 ```
 
+## Property tests
+
+`contracts/subscription-manager/src/test.rs` has two kinds of property tests (proptest):
+
+- `schedule::prop_next_*` check the pure schedule math. CI runs them with
+  `PROPTEST_CASES=10000`.
+- `schedule::prop_contract_schedule_is_monotonic` and
+  `sequences::prop_random_sequences_keep_invariants` drive the contract in a fresh
+  `Env` per case, so they run 32 cases by default. The sequence test generates
+  random mixes of `subscribe`, `charge`, `cancel` and time advances for three
+  users on two plans. After every step it checks that token supply is conserved,
+  no balance is negative, `next_charge` and charge counts never decrease, and a
+  failed call leaves subscriptions, balances and counters unchanged.
+
+To run more cases locally:
+
+```bash
+PROPTEST_CASES=1000 cargo test -p subscription-manager prop_random_sequences
+```
+
+On a failure proptest prints the shrunk operation sequence, which reproduces it.
+
 ## Building and deploying
 
 ```bash
@@ -43,6 +65,13 @@ cp apps/keeper/.env.example apps/keeper/.env   # then fill in the values
 ```
 
 See `apps/keeper/README.md` for running it. Never commit `.env`.
+
+Lint and format the keeper from the repository root, or with `-w apps/keeper`:
+
+```bash
+npm run lint
+npm run format:check
+```
 
 ## Where things live
 
