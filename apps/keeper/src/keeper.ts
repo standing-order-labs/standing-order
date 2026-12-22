@@ -5,6 +5,7 @@ import {
   DEFAULT_RPC_RETRY_MAX_DELAY_MS,
   type Config,
 } from "./config.js";
+import { reportDryRunCharge } from "./dry-run.js";
 import type { Logger } from "./logger.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
@@ -205,7 +206,7 @@ export async function tick(
     }
 
     if (cfg.dryRun) {
-      log.info("dry run: subscription is due", { subId });
+      await reportDryRunCharge(chain, subId, log);
       continue;
     }
 

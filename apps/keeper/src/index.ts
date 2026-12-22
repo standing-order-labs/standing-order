@@ -2,16 +2,17 @@ import { realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { StellarChain, type KeeperChain } from "./chain.js";
+import { StellarChain } from "./chain.js";
 import { parseFlags } from "./cli.js";
 import { BALANCE_CHECK_INTERVAL_MS, checkBalance } from "./balance.js";
 import { ConfigError, createStartupSummary, loadConfig } from "./config.js";
+import { openContracts, reconcileAll, runPass, summarizePass } from "./contracts.js";
 import { heartbeatPath, touchHeartbeat } from "./heartbeat.js";
-import { reconcile, tick, type TickResult } from "./keeper.js";
+import type { TickResult } from "./keeper.js";
 import { logger, type Logger } from "./logger.js";
 import { NetworkMismatchError, assertSameNetwork } from "./network.js";
 import { EXIT_CONFIG_ERROR, backoffCapTicks, exitCodeFor, jitteredDelay } from "./policy.js";
-import { loadState, saveState } from "./state.js";
+import { saveState } from "./state.js";
 import { formatSummary } from "./summary.js";
 import { errorMessage, sleep } from "./util.js";
 
@@ -168,7 +169,9 @@ async function main(): Promise<number> {
   logger.level = cfg.logLevel;
   const flags = parseFlags(process.argv.slice(2));
   const effectiveDryRun = flags.dryRun || cfg.dryRun;
-  const chain = new StellarChain(cfg);
+  // One chain client per contract, all paying fees from the same keeper account.
+  const makeChain = (contractId: string) => new StellarChain({ ...cfg, contractId });
+  const chain = makeChain(cfg.contractId);
   const health = new HealthTracker();
 
   // Before anything is signed: the RPC must serve the network we sign for (#157).
@@ -202,56 +205,52 @@ async function main(): Promise<number> {
     });
   }
 
-  const state = await loadState(flags.statePath);
-  logger.info("keeper configuration", {
-    ...createStartupSummary({ ...cfg, dryRun: effectiveDryRun }, flags.statePath),
-  });
+  const contracts = await openContracts(cfg.contractIds, flags.statePath, cfg.perContractState, makeChain, logger);
+  for (const c of contracts) {
+    c.log.info("keeper configuration", {
+      ...createStartupSummary({ ...cfg, contractId: c.contractId, dryRun: effectiveDryRun }, c.statePath),
+    });
+  }
   const healthServer =
     !flags.once && cfg.healthPort > 0
       ? await startHealthServer(cfg.healthHost, cfg.healthPort, () => health.snapshot(), logger)
       : null;
 
-  logger.info("keeper started", {
-    contract: cfg.contractId,
-    keeper: chain.publicKey,
-    dryRun: effectiveDryRun,
-    once: flags.once,
-    cursor: state.cursor,
-    candidates: state.candidates.length,
-    statePath: flags.statePath,
-    healthUrl: healthServer?.url ?? null,
-  });
+  for (const c of contracts) {
+    c.log.info("keeper started", {
+      keeper: chain.publicKey,
+      dryRun: effectiveDryRun,
+      once: flags.once,
+      cursor: c.state.cursor,
+      candidates: c.state.candidates.length,
+      statePath: c.statePath,
+      healthUrl: healthServer?.url ?? null,
+    });
+  }
 
   let lastResult: TickResult | null = null;
   let lastError: string | undefined;
   try {
     if (flags.reconcile) {
-      await reconcile(
-        chain as StellarChain & KeeperChain & { subscriptionCount(): Promise<bigint> },
-        state,
-        logger,
-      );
-      await saveState(flags.statePath, state);
+      await reconcileAll(contracts);
     }
 
     while (!stopping) {
-      try {
-        const result = await tick(chain, state, { ...cfg, dryRun: effectiveDryRun }, logger, {
+      // Each contract's tick and save are isolated: one failing doesn't stop the others.
+      const pass = summarizePass(
+        await runPass(contracts, { ...cfg, dryRun: effectiveDryRun }, {
           forceBackfill: flags.forceBackfill,
           shouldStop: () => stopping,
           failureThreshold: cfg.failureThreshold,
           backoffCapTicks: backoffCapTicks(cfg.pollIntervalMs),
-        });
-        await saveState(flags.statePath, state);
-        health.recordTickSuccess(result);
-        lastResult = result;
-        lastError = undefined;
-        logger.info("tick complete", { ...result });
-      } catch (err) {
-        health.recordTickFailure(err);
-        lastResult = null;
-        lastError = errorMessage(err);
-        logger.error("tick failed", { error: lastError });
+        }),
+      );
+      lastResult = pass.result;
+      lastError = pass.error;
+      if (pass.result !== null && pass.error === undefined) {
+        health.recordTickSuccess(pass.result);
+      } else {
+        health.recordTickFailure(new Error(pass.error));
       }
       // Liveness for the container HEALTHCHECK: the loop is still turning.
       await touchHeartbeat(heartbeatPath()).catch((err) => logger.warn("heartbeat write failed", { error: errorMessage(err) }));
@@ -265,11 +264,16 @@ async function main(): Promise<number> {
     if (shutdownTimer !== undefined) {
       clearTimeout(shutdownTimer);
     }
-    await saveState(flags.statePath, state).catch(() => undefined);
-    logger.info("keeper stopped", { cursor: state.cursor });
+    for (const c of contracts) {
+      await saveState(c.statePath, c.state).catch(() => undefined);
+      c.log.info("keeper stopped", { cursor: c.state.cursor });
+    }
   } finally {
     if (balanceTimer) clearInterval(balanceTimer);
     await healthServer?.close();
+  }
+  if (contracts.length < cfg.contractIds.length) {
+    lastError ??= "one or more contracts were skipped: cannot load their state";
   }
   // Last, after every log line, so `tail -n 1` is the summary (#160).
   if (flags.once && flags.jsonSummary) {
@@ -277,7 +281,7 @@ async function main(): Promise<number> {
   }
   // Only --once reports the pass's outcome (#159); a long-running keeper that
   // was asked to stop has done what it should.
-  return flags.once ? exitCodeFor(lastResult) : 0;
+  return flags.once ? exitCodeFor(lastError === undefined ? lastResult : null) : 0;
 }
 
 function isMainModule(): boolean {

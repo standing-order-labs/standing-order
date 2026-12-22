@@ -1,4 +1,5 @@
 import { StrKey } from "@stellar/stellar-sdk";
+import { contractIdsFromEnv } from "./contracts.js";
 import { parseLogLevel, type Level } from "./logger.js";
 import { MAX_JITTER_PERCENT } from "./policy.js";
 import { errorMessage } from "./util.js";
@@ -12,7 +13,12 @@ export const DEFAULT_RPC_RETRY_MAX_DELAY_MS = 5000;
 export interface Config {
   rpcUrl: string;
   networkPassphrase: string;
+  /** First (or only) contract id; see `contractIds`. */
   contractId: string;
+  /** Every contract this keeper serves: `CONTRACT_IDS`, or `[CONTRACT_ID]`. */
+  contractIds: string[];
+  /** True when `CONTRACT_IDS` was used: each contract gets its own state file. */
+  perContractState: boolean;
   keeperSecret: string;
   pollIntervalMs: number;
   maxChargesPerTick: number;
@@ -123,19 +129,18 @@ function portInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number
   return parsed;
 }
 
-function logLevelFromEnv(env: NodeJS.ProcessEnv): Level {
+/** Run a parser from another module, reporting its failure as a `ConfigError`. */
+function configValue<T>(parse: () => T): T {
   try {
-    return parseLogLevel(env["LOG_LEVEL"]);
+    return parse();
   } catch (err) {
     throw new ConfigError(errorMessage(err));
   }
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const contractId = required(env, "CONTRACT_ID");
-  if (!StrKey.isValidContract(contractId)) {
-    throw new ConfigError(`${contractId} is not a valid CONTRACT_ID (expected a C... contract address)`);
-  }
+  const contractIds = configValue(() => contractIdsFromEnv(env));
+  const contractId = contractIds[0]!;
 
   const keeperSecret = required(env, "KEEPER_SECRET");
   if (!StrKey.isValidEd25519SecretSeed(keeperSecret)) {
@@ -162,6 +167,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
     contractId,
+    contractIds,
+    perContractState: Boolean(env["CONTRACT_IDS"]?.trim()),
     keeperSecret,
     pollIntervalMs: positiveInt(env, "POLL_INTERVAL_SECONDS", 60) * 1000,
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
@@ -170,7 +177,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollJitterPercent: intInRange(env, "POLL_JITTER_PERCENT", 0, 0, MAX_JITTER_PERCENT),
     failureThreshold: positiveInt(env, "FAILURE_THRESHOLD", 3),
     minBalanceXlm: positiveNumber(env, "MIN_BALANCE_XLM", 5),
-    logLevel: logLevelFromEnv(env),
+    logLevel: configValue(() => parseLogLevel(env["LOG_LEVEL"])),
     healthHost,
     healthPort: portInt(env, "HEALTH_PORT", DEFAULT_HEALTH_PORT),
     rpcMaxAttempts,
