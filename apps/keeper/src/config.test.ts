@@ -78,6 +78,11 @@ describe("loadConfig", () => {
       /Missing required environment variable KEEPER_SECRET/,
     );
   });
+
+  it("loads the shutdown grace period with a 30-second default", () => {
+    assert.equal(loadConfig(baseEnv()).shutdownGraceSeconds, 30);
+    assert.equal(loadConfig(baseEnv({ SHUTDOWN_GRACE_SECONDS: "45" })).shutdownGraceSeconds, 45);
+  });
 });
 
 describe("createStartupSummary", () => {
