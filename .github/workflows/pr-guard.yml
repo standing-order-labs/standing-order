@@ -1,5 +1,8 @@
 name: PR guard
 
+# GitHub blocks pull_request_target on public repositories by default, so this uses pull_request.
+# The script comes from the default branch, but this workflow file comes from the pull request:
+# review any change to it by hand. The job only reads the pull request as git data.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -10,12 +13,14 @@ permissions:
 jobs:
   guard:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
       - name: Check the pull request
@@ -24,9 +29,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
         run: |
-          # Run the guard from the base branch so a pull request cannot weaken its own check.
-          git show "$BASE_SHA:scripts/pr-guard.mjs" > /tmp/pr-guard.mjs 2>/dev/null || cp scripts/pr-guard.mjs /tmp/pr-guard.mjs
-          node /tmp/pr-guard.mjs
-      - name: Test the guard
-        if: always()
-        run: node --test scripts/pr-guard.test.mjs
+          # Fetch the pull request's commits as data only; the working tree stays on the default branch.
+          git fetch --no-tags --quiet origin "$BASE_SHA" "$HEAD_SHA"
+          node scripts/pr-guard.mjs

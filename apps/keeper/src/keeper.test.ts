@@ -237,6 +237,34 @@ describe("keeper tick charging", () => {
     assert.deepEqual(chain.chargeCalls, ["1", "3", "4", "5"]);
     assert.deepEqual(chain.charged, ["1", "4", "5"]);
   });
+
+  it("finishes an in-flight charge and does not start another after shutdown", async () => {
+    const chain = new FakeChain();
+    chain.latest = 100;
+    chain.due = new Set(["1", "2"]);
+    const state: KeeperState = {
+      cursor: 100,
+      lastEventId: null,
+      candidates: ["1", "2"],
+    };
+    let stopping = false;
+    chain.charge = async (subId: bigint): Promise<string> => {
+      const id = subId.toString();
+      chain.chargeCalls.push(id);
+      await Promise.resolve();
+      chain.charged.push(id);
+      stopping = true;
+      return `tx-${id}`;
+    };
+
+    const result = await tick(chain, state, mkCfg(), silent, {
+      shouldStop: () => stopping,
+    });
+
+    assert.deepEqual(chain.chargeCalls, ["1"]);
+    assert.deepEqual(chain.charged, ["1"]);
+    assert.equal(result.charged, 1);
+  });
 });
 
 describe("keeper cursor persistence & recovery", () => {

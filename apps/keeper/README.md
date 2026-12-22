@@ -35,6 +35,8 @@ npm run build -w apps/keeper && npm run start -w apps/keeper
 docker build -f apps/keeper/Dockerfile -t standing-order-keeper .
 ```
 
+**User, state volume and health check.** The container runs as the unprivileged `node` user (uid 1000), never root. Its state file is `/data/keeper-state.json` on the `/data` volume (`KEEPER_STATE_PATH`), so the cursor survives replacing the container; mount a named volume there, for example `-v standing-order-keeper-state:/data`. Without a mount, Docker creates an anonymous volume that `docker rm -v` deletes. After every tick the keeper touches a heartbeat file (`KEEPER_HEARTBEAT_PATH`, `/tmp/keeper-heartbeat` in the image), and the image's `HEALTHCHECK` (`node dist/healthcheck.js`) reports the container **unhealthy** when that file is older than three poll intervals (`3 × POLL_INTERVAL_SECONDS`), i.e. the loop is stuck. The first check runs after a 5-minute start period, which covers the first tick's bootstrap scan. `docker inspect --format '{{.State.Health.Status}}' standing-order-keeper` shows the result; outside Docker, set `KEEPER_HEARTBEAT_PATH` to get the same file for your own monitoring.
+
 The image contains no configuration and no secrets. `apps/keeper/Dockerfile.dockerignore` keeps `.env` files, keys, `node_modules` and `target/` out of the build context. Supply the [configuration](#configuration) at run time, for example from an env file that only your user can read:
 
 ```bash
@@ -50,7 +52,7 @@ docker run -d --name standing-order-keeper --restart unless-stopped \
 docker logs -f standing-order-keeper
 ```
 
-On `SIGTERM` the keeper stops after the current pass. Docker kills the container 10 seconds after `docker stop`, so use `docker stop -t 60 standing-order-keeper` to let a long pass finish. Stopping mid-pass is safe anyway: each `charge` is its own transaction, and the next run picks up whatever is still due. The env file uses plain `KEY=value` lines with no quotes, because Docker passes the rest of each line through as-is. The container runs as the unprivileged `node` user and only needs outbound HTTPS to the RPC endpoint.
+On `SIGINT` or `SIGTERM`, the keeper finishes the charge currently in flight, then exits without starting another charge. A second signal forces immediate exit. `SHUTDOWN_GRACE_SECONDS` (default `30`) bounds graceful shutdown; if it expires, the keeper logs the timeout and exits. Docker kills the container 10 seconds after `docker stop`, so use `docker stop -t 60 standing-order-keeper` to allow a long in-flight charge to finish. Stopping mid-pass is safe: each `charge` is its own transaction, and the next run picks up whatever is still due. The env file uses plain `KEY=value` lines with no quotes, because Docker passes the rest of each line through as-is. The container runs as the unprivileged `node` user and only needs outbound HTTPS to the RPC endpoint.
 
 ## Scheduled runs
 
@@ -120,6 +122,7 @@ systemd reads `EnvironmentFile=` as root before it drops to `User=keeper`, so th
 | `RPC_MAX_ATTEMPTS`        | 4       | Maximum attempts per RPC call (1 initial attempt plus up to 3 retries)                    |
 | `RPC_RETRY_BASE_DELAY_MS` | 500     | Initial backoff delay in milliseconds before the first retry                              |
 | `RPC_RETRY_MAX_DELAY_MS`  | 5000    | Upper bound in milliseconds on the delay between retry attempts                           |
+| `SHUTDOWN_GRACE_SECONDS`  | 30      | Maximum graceful shutdown wait before forced exit                                         |
 
 ## How it works
 
@@ -177,6 +180,8 @@ State lives in a small JSON file (default `./.keeper-state.json`, override with 
 - `candidates` — active subscription ids the keeper will consider for charging.
 
 Because writes are atomic, a crash mid-tick leaves the previous state intact and the next tick re-processes the same events; `applyEvent` is idempotent.
+
+**Format version and atomic writes.** Every file the keeper writes has a `"version"` field (currently `1`). On load, an older file, including one written before the field existed, is migrated in memory and keeps its cursor; it is rewritten in the current format at the next save. A file with a version newer than this keeper understands is refused with an error that names the file and both versions, and is left untouched, so a downgraded keeper can't overwrite a newer keeper's progress. Saves write a uniquely named temporary file in the same directory, flush it to disk, then rename it over the state file (retrying briefly on Windows while another process holds the file open). If anything fails before the rename, the old file stays as it was and the temporary file is removed.
 
 ### Recovery behavior
 

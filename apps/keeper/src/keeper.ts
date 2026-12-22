@@ -44,6 +44,8 @@ export interface TickOptions {
   gapWindow?: number;
   /** Override sleep implementation for backoff delays (for tests). */
   sleep?: (ms: number) => Promise<void>;
+  /** Stop before starting any further candidate checks or charges. */
+  shouldStop?: () => boolean;
 }
 
 /**
@@ -127,6 +129,9 @@ export async function tick(
 
   // Charging pass — iterate candidates only.
   for (const idStr of state.candidates) {
+    if (opts.shouldStop?.()) {
+      break;
+    }
     if (result.charged >= cfg.maxChargesPerTick) {
       log.info("charge limit reached for this tick", { limit: cfg.maxChargesPerTick });
       break;
@@ -146,6 +151,10 @@ export async function tick(
       continue;
     }
     result.due++;
+
+    if (opts.shouldStop?.()) {
+      break;
+    }
 
     if (cfg.dryRun) {
       log.info("dry run: subscription is due", { subId });
