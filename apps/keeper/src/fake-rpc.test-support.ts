@@ -28,6 +28,7 @@ export function chainConfig(keeper: Keypair = Keypair.random()): Config {
     logLevel: "info",
     pollJitterPercent: 0,
     failureThreshold: 3,
+    outcomeLogSign: false,
     feeStroops: 100,
     txTimeoutSeconds: 30,
   };

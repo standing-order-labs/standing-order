@@ -24,6 +24,10 @@ export interface Config {
   maxChargesPerTick: number;
   shutdownGraceSeconds: number;
   dryRun: boolean;
+  /** Path to append one JSON line per failed is_due/charge. Unset disables logging entirely. */
+  outcomeLogPath?: string;
+  /** Sign each outcome line with KEEPER_SECRET so it can be verified offline. */
+  outcomeLogSign: boolean;
   /** Fee in stroops for every transaction the keeper builds. */
   feeStroops: number;
   /** Transaction validity window, in seconds, passed to `setTimeout`. */
@@ -167,6 +171,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  const outcomeLogPath = env["OUTCOME_LOG_PATH"]?.trim();
+
   return {
     rpcUrl: required(env, "STELLAR_RPC_URL"),
     networkPassphrase: required(env, "NETWORK_PASSPHRASE"),
@@ -178,6 +184,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxChargesPerTick: positiveInt(env, "MAX_CHARGES_PER_TICK", 25),
     shutdownGraceSeconds: positiveInt(env, "SHUTDOWN_GRACE_SECONDS", 30),
     dryRun: (env["DRY_RUN"] ?? "false").trim().toLowerCase() === "true",
+    outcomeLogPath: outcomeLogPath && outcomeLogPath !== "" ? outcomeLogPath : undefined,
+    outcomeLogSign: (env["OUTCOME_LOG_SIGN"] ?? "false").trim().toLowerCase() === "true",
     feeStroops: positiveInt(env, "FEE_STROOPS", Number(BASE_FEE)),
     txTimeoutSeconds: positiveInt(env, "TX_TIMEOUT_SECONDS", 30),
     pollJitterPercent: intInRange(env, "POLL_JITTER_PERCENT", 0, 0, MAX_JITTER_PERCENT),

@@ -7,6 +7,7 @@ import {
 } from "./config.js";
 import { reportDryRunCharge } from "./dry-run.js";
 import type { Logger } from "./logger.js";
+import type { OutcomeLogger } from "./outcomes.js";
 import type { KeeperState } from "./state.js";
 import { applyEvent } from "./state.js";
 import { backoffTicks } from "./policy.js";
@@ -150,6 +151,7 @@ export async function tick(
   cfg: TickConfig,
   log: Logger,
   opts: TickOptions = {},
+  outcomeLog?: OutcomeLogger,
 ): Promise<TickResult> {
   const startedAt = Date.now();
   const policy = resolvePolicy(cfg);
@@ -197,8 +199,15 @@ export async function tick(
       due = await withRetry("isDue", () => chain.isDue(subId), policy, log, sleepFn, { subId });
     } catch (err) {
       result.failed++;
-      log.warn("is_due check failed", { subId, error: errorMessage(err) });
+      const message = errorMessage(err);
+      log.warn("is_due check failed", { subId, error: message });
       opts.onOutcome?.(subId, { ok: false, error: err });
+      await outcomeLog?.record({
+        subscriptionId: idStr,
+        step: "is_due",
+        error: message,
+        ledger: state.cursor >= 0 ? state.cursor : undefined,
+      });
       continue;
     }
     log.debug("is_due result", { subId, due });
@@ -242,16 +251,23 @@ export async function tick(
         continue;
       }
       result.failed++;
+      const message = errorMessage(err);
       const count = (state.failures[idStr]?.count ?? 0) + 1;
       const skip = backoffTicks(count, threshold, capTicks);
       state.failures[idStr] = { count, retryAtTick: state.tick + 1 + skip };
       log.warn("charge failed", {
         subId,
-        error: errorMessage(err),
+        error: message,
         consecutiveFailures: count,
         ...(skip > 0 ? { skipTicks: skip } : {}),
       });
       opts.onOutcome?.(subId, { ok: false, error: err });
+      await outcomeLog?.record({
+        subscriptionId: idStr,
+        step: "charge",
+        error: message,
+        ledger: state.cursor >= 0 ? state.cursor : undefined,
+      });
     }
   }
 

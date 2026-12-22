@@ -14,6 +14,7 @@
     "start": "node --env-file=.env dist/index.js",
     "once": "node --env-file=.env dist/index.js --once",
     "dev": "tsx --env-file=.env src/index.ts",
+    "verify-outcome-log": "tsx src/verify-outcome-log.ts",
     "test": "node --test --import tsx src/*.test.ts"
   },
   "devDependencies": {
