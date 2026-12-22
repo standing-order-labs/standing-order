@@ -13,6 +13,10 @@
 | [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md) | Revoking token allowances after cancelling |
 | [INTEGRATION.md](INTEGRATION.md) | Merchant integration walkthrough: create a plan, subscribe, run a keeper, cancel |
 | [FAQ.md](FAQ.md) | Common questions |
+| [LOCAL_NETWORK.md](LOCAL_NETWORK.md) | Running a standalone Stellar network and deploying locally |
+| [DESIGN_ALTERNATIVES.md](DESIGN_ALTERNATIVES.md) | Allowance, vault and escrow design comparison |
+| [SUBSCRIBER_GUIDE.md](SUBSCRIBER_GUIDE.md) | Subscriber allowance, status and cancellation safety |
+| [WALLET_INTEGRATION.md](WALLET_INTEGRATION.md) | Wallet review, simulation and allowance-cleanup guidance |
 | [CONTRIBUTING_GUIDE.md](CONTRIBUTING_GUIDE.md) | Contribution workflow |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |
 | [KEEPER_OPERATIONS.md](KEEPER_OPERATIONS.md) | Running a keeper: funding, keys, logs, alerts, restarts, upgrades |

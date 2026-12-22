@@ -50,6 +50,11 @@ On a failure proptest prints the shrunk operation sequence, which reproduces it.
 
 ## Building and deploying
 
+For a disposable standalone chain, see [`LOCAL_NETWORK.md`](LOCAL_NETWORK.md).
+It covers Docker quickstart, local funding, constructor initialization, native
+XLM allow-list setup, resets and Windows WSL/Git Bash notes. The commands below
+target a configured network such as Testnet:
+
 ```bash
 ./scripts/build.sh subscription-manager
 ./scripts/deploy.sh subscription-manager testnet deployer
