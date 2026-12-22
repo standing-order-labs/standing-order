@@ -234,3 +234,14 @@ const plan = await client.getPlan("1");
 npm run verify:esm -w packages/sdk
 npm run verify:cjs -w packages/sdk
 ```
+
+## Maintenance scripts
+
+- `npm run docs -w packages/sdk` writes an API reference to `docs/api/` with
+  [TypeDoc](https://typedoc.org/).
+- `npm run pack:release -w packages/sdk` builds and packs a release tarball. It
+  doesn't publish anything.
+- `npm run check:bindings -w packages/sdk` lists contract functions the generated
+  client doesn't match. Add `-- --strict` to fail on drift.
+
+`RpcClient` is a small JSON-RPC helper for calling Soroban RPC methods directly.

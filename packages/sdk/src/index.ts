@@ -42,3 +42,5 @@ export function testnetClient({ keypair, contractId, rpcUrl }: TestnetClientOpti
 export * from "./errors.js";
 export * from "./subscribe.js";
 export * from "./client.js";
+export { RpcClient } from "./rpc.js";
+export type { RpcClientOptions, JsonRpcResponse } from "./rpc.js";
