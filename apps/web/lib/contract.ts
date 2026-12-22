@@ -125,3 +125,35 @@ export async function listRecentPlans(config: SiteConfig, sourceAddress?: string
   });
   return plans;
 }
+
+export interface ContractChainInfo {
+  version: number | null;
+  admin: string | null;
+  error: string | null;
+}
+
+/**
+ * Reads the deployed contract's version and admin address directly from the
+ * chain via Soroban RPC simulation. Failures (no contract configured, RPC
+ * unreachable, etc.) are surfaced as a message instead of throwing, so the
+ * page always renders.
+ */
+export async function getContractChainInfo(config: SiteConfig): Promise<ContractChainInfo> {
+  try {
+    const [version, admin] = await Promise.all([
+      simulateRead<number | bigint>(config, READ_ONLY_PLACEHOLDER_ACCOUNT, "version"),
+      simulateRead<string | null>(config, READ_ONLY_PLACEHOLDER_ACCOUNT, "get_admin"),
+    ]);
+    return {
+      version: typeof version === "number" ? version : Number(version),
+      admin: admin ? String(admin) : null,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      version: null,
+      admin: null,
+      error: err instanceof Error ? err.message : "Failed to read contract state from the chain",
+    };
+  }
+}

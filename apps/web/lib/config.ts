@@ -14,6 +14,12 @@ function clean(value: string | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
+const NETWORK_PASSPHRASES: Record<string, string> = {
+  testnet: "Test SDF Network ; September 2015",
+  futurenet: "Test SDF Future Network ; October 2022",
+  mainnet: "Public Global Stellar Network ; September 2015",
+};
+
 export function getSiteConfig(): SiteConfig {
   const network = clean(process.env.NEXT_PUBLIC_NETWORK) ?? "testnet";
   return {
@@ -24,7 +30,9 @@ export function getSiteConfig(): SiteConfig {
     repoUrl: "https://github.com/standing-order-labs/standing-order",
     rpcUrl: clean(process.env.NEXT_PUBLIC_RPC_URL) ?? "https://soroban-testnet.stellar.org",
     networkPassphrase:
-      clean(process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE) ?? "Test SDF Network ; September 2015",
+      clean(process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE) ??
+      NETWORK_PASSPHRASES[network] ??
+      NETWORK_PASSPHRASES.testnet,
   };
 }
 

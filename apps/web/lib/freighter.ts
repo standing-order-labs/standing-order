@@ -13,7 +13,7 @@ export interface WalletConnection {
 export async function isFreighterInstalled(): Promise<boolean> {
   try {
     const result = await isConnected();
-    return !result.error;
+    return result.isConnected && !result.error;
   } catch {
     return false;
   }
@@ -40,7 +40,7 @@ export async function connectFreighter(): Promise<WalletConnection> {
   }
   const result = await requestAccess();
   if (result.error || !result.address) {
-    throw new Error(result.error ?? "Freighter did not return an address.");
+    throw new Error(result.error?.message ?? "Freighter did not return an address.");
   }
   return { address: result.address };
 }
