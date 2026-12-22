@@ -23,8 +23,13 @@
   }
 }
 
+html {
+  overflow-x: hidden;
+}
+
 * {
   box-sizing: border-box;
+  max-width: 100%;
 }
 
 body {
@@ -33,22 +38,26 @@ body {
   color: var(--fg);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.6;
+  overflow-x: hidden;
 }
 
 main {
   max-width: 44rem;
+  width: 100%;
   margin: 0 auto;
   padding: 2rem 1rem 4rem;
 }
 
 a {
   color: var(--accent);
+  overflow-wrap: anywhere;
 }
 
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.9em;
   word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .banner {
@@ -64,6 +73,25 @@ code {
   border-radius: 0.5rem;
   padding: 1rem 1.25rem;
   margin: 1.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.card dl {
+  margin: 0;
+}
+
+@media (max-width: 360px) {
+  main {
+    padding: 1.25rem 0.75rem 3rem;
+  }
+
+  .card {
+    padding: 0.85rem 1rem;
+  }
+
+  h1 {
+    font-size: 1.4rem;
+  }
 }
 
 .card dt {
