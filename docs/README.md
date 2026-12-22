@@ -6,6 +6,7 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
 | [FLOWS.md](FLOWS.md) | Sequence diagrams for subscribe, charge, cancel and pause |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
+| [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) | Pausing, investigating and recovering from contract incidents |
 | [adr/](adr/README.md) | Design decisions and their trade-offs |
 | [GLOSSARY.md](GLOSSARY.md) | Project terms |
 | [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | Contract events for indexers |

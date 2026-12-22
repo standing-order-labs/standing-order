@@ -1,5 +1,8 @@
 # Threat model
 
+For the operational procedure when an incident requires containment, see
+[INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md).
+
 **Status:** v0.2.x, testnet only, **not audited**. This document states what the contract protects, what it assumes, and what is still open. If the code and this file disagree, the code is right and this file has a bug: please open an issue.
 
 ## Assets
