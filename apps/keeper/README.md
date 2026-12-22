@@ -52,6 +52,17 @@ docker logs -f standing-order-keeper
 
 On `SIGTERM` the keeper stops after the current pass. Docker kills the container 10 seconds after `docker stop`, so use `docker stop -t 60 standing-order-keeper` to let a long pass finish. Stopping mid-pass is safe anyway: each `charge` is its own transaction, and the next run picks up whatever is still due. The env file uses plain `KEY=value` lines with no quotes, because Docker passes the rest of each line through as-is. The container runs as the unprivileged `node` user and only needs outbound HTTPS to the RPC endpoint.
 
+**Docker Compose.** [`docker-compose.example.yml`](docker-compose.example.yml) runs the same image with the `.env` file in this directory and keeps the state file on a named volume (`keeper-state`, mounted at `/data`, `KEEPER_STATE_PATH=/data/keeper-state.json`), so the cursor survives `docker compose down`, upgrades and rebuilds. A one-shot `state-init` service hands the fresh volume to the `node` user before the keeper starts. Every setting is commented in the file. Use a testnet-only key. From `apps/keeper`:
+
+```bash
+cp docker-compose.example.yml docker-compose.yml
+chmod 600 .env
+docker compose run --rm keeper --once --dry-run   # one pass, sends nothing
+docker compose up -d                              # long-running keeper
+```
+
+`docker compose down --volumes` deletes the state volume, which resets the keeper to a first run (see [Recovery behavior](#recovery-behavior)).
+
 ## Scheduled runs
 
 Instead of a long-running process, you can run one pass (`--once`) on a schedule. Pick an interval no shorter than the time a pass takes. One pass a few minutes apart is plenty for monthly plans, because `charge` stays due until someone calls it.
@@ -61,6 +72,10 @@ Instead of a long-running process, you can run one pass (`--once`) on a schedule
 ```cron
 */5 * * * * docker run --rm --env-file /home/keeper/.config/standing-order-keeper.env standing-order-keeper --once >> /var/log/standing-order-keeper.log 2>&1
 ```
+
+**Kubernetes** CronJob: [`deploy/cronjob.yaml`](deploy/cronjob.yaml) runs `--once` every 5 minutes with `concurrencyPolicy: Forbid`, so two passes never overlap. It includes a Secret for `KEEPER_SECRET` (or create it with `kubectl create secret generic`, as the file's header shows, to keep the key out of git), a ConfigMap for the other settings, and a PersistentVolumeClaim mounted at `/data` for the state file. The pod runs as the non-root `node` user (uid 1000, with `fsGroup` so the volume is writable), with a read-only root filesystem, all capabilities dropped and CPU and memory limits. Push the image to your own registry and set `image:` first. Check the files with `kubectl apply --dry-run=client -f deploy/cronjob.yaml`.
+
+**GitHub Actions** schedule: [`docs/examples/keeper-schedule.yml`](../../docs/examples/keeper-schedule.yml) runs one pass from a fork of this repository, with `KEEPER_SECRET` as a repository secret and the other settings as repository variables. Its header explains the limits: runs at most every 5 minutes and often late, scheduled workflows are disabled after 60 days of repository inactivity, and there is no persistent disk, so the state file is kept in the Actions cache on a best-effort basis. Use only a dedicated testnet key, because anyone who can change the repository's workflows can read the secret.
 
 **systemd** timer, without Docker, from a checkout where `npm ci && npm run build -w apps/keeper` has been run. Keep the configuration in a root-owned `0600` file referenced by `EnvironmentFile=`, so the secret never appears in the unit, the command line or `ps` output:
 
