@@ -10,7 +10,7 @@ Allowing self-subscription was considered as a convenience for manual testing, w
 
 ## Decision
 
-Reject self-subscription in both `subscribe` and `subscribe_with_approval` with a new typed error `Error::SelfSubscription` (code `25`).
+Reject self-subscription in both `subscribe` and `subscribe_with_approval` with a new typed error `Error::SelfSubscription` (code `26`).
 
 Rules:
 
