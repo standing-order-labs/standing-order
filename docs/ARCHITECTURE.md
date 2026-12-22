@@ -40,6 +40,15 @@ stateDiagram-v2
 
 A plan may be deactivated by its merchant at any time. A deactivated plan accepts no new subscribers and none of its subscriptions can be charged; subscriptions remain `Active` in storage.
 
+`get_subscription_status(sub_id)` is a read-only, computed view and does not change the stored `Subscription.status`:
+
+- `Cancelled` means the subscription has been cancelled.
+- `Paused` means the contract is paused or the subscription's plan is inactive.
+- `Due` means the plan is active, the contract is not paused, and the ledger timestamp has reached `next_charge`.
+- `Active` means the subscription is active but not yet due.
+- An unknown subscription id returns `SubscriptionNotFound`.
+- If the linked plan record is unavailable, the view returns `PlanNotFound`.
+
 An active plan can also be handed to a new merchant through a two-step transfer (see [Plan ownership transfer](#plan-ownership-transfer)).
 
 ## Subscriber cap
@@ -216,6 +225,7 @@ Keepers and users can also call the permissionless `bump_subscription(sub_id)` e
 | `bump_subscription` | none (permissionless)     | Extends TTL on subscription and plan without modifying state; remains allowed while paused       |
 | `get_plan` | none (read-only) | Returns `PlanNotFound` for an unknown id |
 | `get_subscription` | none (read-only) | Returns `SubscriptionNotFound` for an unknown id |
+| `get_subscription_status` | none (read-only) | Returns `Active`, `Due`, `Cancelled` or `Paused`; does not change stored state; errors if the subscription or its plan is unavailable |
 | `plan_count` | none (read-only) | Returns the last issued plan id / number of plans created |
 | `subscription_count` | none (read-only) | Returns the last issued subscription id / number of subscriptions created |
 | `active_subscriber_count` | none (read-only) | Returns the number of `Active` subscriptions on a plan; never counts cancelled ones; `0` for unknown plans |
@@ -261,6 +271,23 @@ The contract returns the following error codes. The canonical definitions live i
 | 22   | `SubscriberMismatch`      | A `cancel_many` list contains a subscription that belongs to another subscriber |
 | 23   | `NoPendingMerchant`       | `accept_merchant` or `cancel_merchant_nomination` on a plan with no pending transfer |
 | 24   | `NomineeIsMerchant`       | `nominate_merchant` named the plan's current merchant          |
+| 25   | `IdExhausted`             | Plan or subscription ID counter cannot be incremented          |
+
+## Contract panic-path review
+
+Review scope: every Rust source file in `contracts/subscription-manager/src`.
+No production `unwrap`, `expect`, `panic!`, or direct-indexing paths remain.
+The test module has one deliberate panic that models an external hostile token
+aborting its `transfer_from`; the contract catches the failed token invocation
+as `PaymentFailed`, so this test-only panic is required to exercise rollback.
+
+| Location | Construct | Decision |
+| -------- | --------- | -------- |
+| `test.rs`, hostile-token `transfer_from` | `panic!` | Retained: deliberate external-contract abort simulation in a test. |
+| `test.rs`, authorization assertions | Direct `auths[0]` indexing | Replaced with optional `first()` checks, which fail as assertions rather than indexing panics. |
+| `test.rs`, cancel-many fixtures | `get_unchecked` | Replaced with safe `get` defaults; fixtures construct the expected number of ids. |
+| `storage.rs`, missing-value reads | `unwrap_or` / `unwrap_or_else` | Retained: these are non-panicking defaults for absent counters, flags, and indexes, not `unwrap()` calls. |
+| `storage.rs`, ID allocation | unchecked `+ 1` | Replaced with `checked_add` and typed `IdExhausted` error (code 25); regression tests cover plan and subscription counters. |
 
 ## Security considerations
 

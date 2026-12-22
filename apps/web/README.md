@@ -18,6 +18,8 @@ npm run dev -w apps/web
 
 Open `http://localhost:3000`.
 
+`/subscription` looks up a subscription by id (or `/subscription?id=1`) and shows its plan, status and next charge time. It reads the contract with simulated calls only, so nothing is signed. It uses `NEXT_PUBLIC_CONTRACT_ID`, plus `NEXT_PUBLIC_RPC_URL` and `NEXT_PUBLIC_NETWORK_PASSPHRASE` when set (testnet defaults otherwise).
+
 ## Scripts
 
 | Command | What it does |
