@@ -3,7 +3,13 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 
-import { ALERT_MIN_INTERVAL_MS, FailureAlerter, alertConfigFromEnv, alertErrorCode, type AlertConfig } from "./alerts.js";
+import {
+  ALERT_MIN_INTERVAL_MS,
+  FailureAlerter,
+  alertConfigFromEnv,
+  alertErrorCode,
+  type AlertConfig,
+} from "./alerts.js";
 import type { EventPage, KeeperChain } from "./chain.js";
 import { tick } from "./keeper.js";
 import type { Logger } from "./logger.js";
@@ -15,7 +21,10 @@ const SECRET_URL = "https://hooks.example.com/services/T000/B000/s3cr3t-token?ke
 type Line = { level: string; msg: string; fields: Record<string, unknown> };
 function recorder(): Logger & { lines: Line[] } {
   const lines: Line[] = [];
-  const at = (level: string) => (msg: string, fields: Record<string, unknown> = {}) => void lines.push({ level, msg, fields });
+  const at =
+    (level: string) =>
+    (msg: string, fields: Record<string, unknown> = {}) =>
+      void lines.push({ level, msg, fields });
   return { lines, debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
 }
 
@@ -39,22 +48,36 @@ function setup(opts: { threshold?: number; respond?: (call: Call) => Promise<Res
   return { alerter, log, web, advance: (ms: number) => void (now += ms) };
 }
 
-const paymentFailed = new Error("simulation of charge failed: HostError: Error(Contract, #8)\n    at secret stack frame");
+const paymentFailed = new Error(
+  "simulation of charge failed: HostError: Error(Contract, #8)\n    at secret stack frame",
+);
 
 describe("WEBHOOK_URL / FAILURE_ALERT_THRESHOLD", () => {
   it("is off without WEBHOOK_URL and defaults the threshold to 5", () => {
     assert.equal(alertConfigFromEnv({}), null);
     assert.equal(alertConfigFromEnv({ WEBHOOK_URL: "https://h.example/x" })!.threshold, 5);
-    assert.equal(alertConfigFromEnv({ WEBHOOK_URL: "https://h.example/x", FAILURE_ALERT_THRESHOLD: "2" })!.threshold, 2);
+    assert.equal(
+      alertConfigFromEnv({ WEBHOOK_URL: "https://h.example/x", FAILURE_ALERT_THRESHOLD: "2" })!.threshold,
+      2,
+    );
   });
 
   it("accepts https only, and errors never echo the URL", () => {
-    assert.throws(() => alertConfigFromEnv({ WEBHOOK_URL: "http://h.example/s3cr3t" }), (err: Error) => {
-      assert.equal(err.message, "WEBHOOK_URL must use https://");
-      return true;
-    });
-    assert.throws(() => alertConfigFromEnv({ WEBHOOK_URL: "not a url s3cr3t" }), (err: Error) => !err.message.includes("s3cr3t"));
-    assert.throws(() => alertConfigFromEnv({ WEBHOOK_URL: "https://h.example", FAILURE_ALERT_THRESHOLD: "0" }), /positive integer/);
+    assert.throws(
+      () => alertConfigFromEnv({ WEBHOOK_URL: "http://h.example/s3cr3t" }),
+      (err: Error) => {
+        assert.equal(err.message, "WEBHOOK_URL must use https://");
+        return true;
+      },
+    );
+    assert.throws(
+      () => alertConfigFromEnv({ WEBHOOK_URL: "not a url s3cr3t" }),
+      (err: Error) => !err.message.includes("s3cr3t"),
+    );
+    assert.throws(
+      () => alertConfigFromEnv({ WEBHOOK_URL: "https://h.example", FAILURE_ALERT_THRESHOLD: "0" }),
+      /positive integer/,
+    );
   });
 });
 
@@ -83,7 +106,11 @@ describe("FailureAlerter", () => {
     assert.equal(url, SECRET_URL);
     assert.equal(init.method, "POST");
     assert.deepEqual(init.headers, { "content-type": "application/json" });
-    assert.deepEqual(JSON.parse(String(init.body)), { subscriptionId: "7", errorCode: "Contract#8", keeperPublicKey: KEEPER });
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      subscriptionId: "7",
+      errorCode: "Contract#8",
+      keeperPublicKey: KEEPER,
+    });
     assert.doesNotMatch(String(init.body), /stack|simulation|HostError|S[A-Z2-7]{55}/, "no message, stack or secret");
   });
 
@@ -112,7 +139,11 @@ describe("FailureAlerter", () => {
     alerter.record(7n, { ok: false, error: paymentFailed });
     alerter.record(8n, { ok: false, error: paymentFailed });
     await alerter.flush();
-    assert.deepEqual(web.calls.map((c) => JSON.parse(String(c.init.body)).subscriptionId), ["7", "8"], "7 suppressed within the hour, 8 is separate");
+    assert.deepEqual(
+      web.calls.map((c) => JSON.parse(String(c.init.body)).subscriptionId),
+      ["7", "8"],
+      "7 suppressed within the hour, 8 is separate",
+    );
     advance(1);
     alerter.record(7n, { ok: false, error: paymentFailed });
     await alerter.flush();
@@ -201,7 +232,8 @@ describe("tick reports each subscription's outcome", () => {
     const seen: [string, boolean, string?][] = [];
     const state = { ...emptyState(), cursor: 10, candidates: ["1", "2", "3", "4"] };
     await tick(chain, state, { maxChargesPerTick: 25, dryRun: false }, recorder(), {
-      onOutcome: (id, o) => void seen.push(o.ok ? [id.toString(), true] : [id.toString(), false, alertErrorCode(o.error)]),
+      onOutcome: (id, o) =>
+        void seen.push(o.ok ? [id.toString(), true] : [id.toString(), false, alertErrorCode(o.error)]),
     });
     assert.deepEqual(seen, [
       ["1", false, "Contract#5"],
@@ -223,7 +255,9 @@ describe("tick reports each subscription's outcome", () => {
     };
     const state = { ...emptyState(), cursor: 10, candidates: ["9"] };
     for (let i = 0; i < 3; i++) {
-      await tick(chain, state, { maxChargesPerTick: 25, dryRun: false, rpcMaxAttempts: 1 }, recorder(), { onOutcome: alerter.record });
+      await tick(chain, state, { maxChargesPerTick: 25, dryRun: false, rpcMaxAttempts: 1 }, recorder(), {
+        onOutcome: alerter.record,
+      });
     }
     await alerter.flush();
     assert.equal(web.calls.length, 1);

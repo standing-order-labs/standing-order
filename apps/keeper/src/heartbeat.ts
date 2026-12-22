@@ -25,9 +25,7 @@ export async function touchHeartbeat(path: string | null, now: Date = new Date()
 /** A heartbeat older than this many poll intervals means the keeper is stuck. */
 export const STALE_AFTER_INTERVALS = 3;
 
-export type HeartbeatStatus =
-  | { healthy: true; ageMs: number }
-  | { healthy: false; reason: string };
+export type HeartbeatStatus = { healthy: true; ageMs: number } | { healthy: false; reason: string };
 
 /** Judges a heartbeat by its modification time (`null` = the file is missing). */
 export function heartbeatStatus(mtimeMs: number | null, nowMs: number, pollIntervalMs: number): HeartbeatStatus {
@@ -53,7 +51,10 @@ export function pollIntervalMsFromEnv(env: NodeJS.ProcessEnv = process.env): num
 }
 
 /** Checks the heartbeat file named by the environment. */
-export async function checkHeartbeat(env: NodeJS.ProcessEnv = process.env, nowMs: number = Date.now()): Promise<HeartbeatStatus> {
+export async function checkHeartbeat(
+  env: NodeJS.ProcessEnv = process.env,
+  nowMs: number = Date.now(),
+): Promise<HeartbeatStatus> {
   const path = heartbeatPath(env);
   if (!path) return { healthy: false, reason: "KEEPER_HEARTBEAT_PATH is not set" };
   let mtimeMs: number | null = null;

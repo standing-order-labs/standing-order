@@ -30,7 +30,7 @@ export function readPackageVersion(packageJsonUrl: URL = new URL("../package.jso
 export function gitCommitFromEnv(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const raw = env["GIT_COMMIT"]?.trim();
   if (!raw) return undefined;
-  return /^[0-9A-Za-z][0-9A-Za-z._\/-]{0,63}$/.test(raw) ? raw : undefined;
+  return /^[0-9A-Za-z][0-9A-Za-z._/-]{0,63}$/.test(raw) ? raw : undefined;
 }
 
 export function buildInfo(env: NodeJS.ProcessEnv = process.env, version: string = readPackageVersion()): BuildInfo {

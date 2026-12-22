@@ -97,7 +97,10 @@ describe("healthcheck entry point (#167)", () => {
 
   async function exitCode(env: NodeJS.ProcessEnv): Promise<{ code: number; stdout: string }> {
     try {
-      const { stdout } = await run(process.execPath, ["--import", "tsx", script], { env: { ...process.env, ...env }, timeout: 30_000 });
+      const { stdout } = await run(process.execPath, ["--import", "tsx", script], {
+        env: { ...process.env, ...env },
+        timeout: 30_000,
+      });
       return { code: 0, stdout };
     } catch (err) {
       const e = err as { code: number; stdout: string };

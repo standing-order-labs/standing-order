@@ -92,13 +92,7 @@ class FakeChain implements KeeperChain {
   }
 }
 
-function ev(
-  id: string,
-  ledger: number,
-  name: KeeperEvent["name"],
-  subId?: bigint,
-  planId?: bigint,
-): KeeperEvent {
+function ev(id: string, ledger: number, name: KeeperEvent["name"], subId?: bigint, planId?: bigint): KeeperEvent {
   return { id, ledger, name, subId, planId, topics: [name] };
 }
 
@@ -131,11 +125,7 @@ describe("keeper event ingestion", () => {
   it("removes candidates on cancel", async () => {
     const chain = new FakeChain();
     chain.latest = 100;
-    chain.events = [
-      ev("a", 90, "subscribed", 1n, 1n),
-      ev("b", 91, "subscribed", 2n, 1n),
-      ev("c", 92, "cancelled", 1n),
-    ];
+    chain.events = [ev("a", 90, "subscribed", 1n, 1n), ev("b", 91, "subscribed", 2n, 1n), ev("c", 92, "cancelled", 1n)];
     chain.due.add("1");
     chain.due.add("2");
     const state: KeeperState = emptyState();
@@ -581,7 +571,10 @@ describe("backing off from failing subscriptions (#163)", () => {
     const attemptedAt = attemptsOn1.flatMap((n, i) => (n > 0 ? [i + 1] : []));
     assert.deepEqual(attemptedAt, [1, 2, 3, 5, 8, 13, 18, 23]);
     assert.equal(state.failures["1"]?.count, 8);
-    assert.ok(skippedPerTick.some((n) => n === 1), "skips are counted in the tick result");
+    assert.ok(
+      skippedPerTick.some((n) => n === 1),
+      "skips are counted in the tick result",
+    );
     // Subscription 2 is unaffected and charged every tick.
     assert.equal(chain.charged.filter((id) => id === "2").length, 24);
     assert.equal(state.failures["2"], undefined);
@@ -692,7 +685,10 @@ describe("debug logging of is_due (#161)", () => {
     await tick(chain, state, mkCfg({ dryRun: true }), log);
     assert.deepEqual(
       debug.map((f) => [String(f["subId"]), f["due"]]),
-      [["1", false], ["2", true]],
+      [
+        ["1", false],
+        ["2", true],
+      ],
     );
   });
 });
@@ -775,12 +771,7 @@ describe("GET /healthz endpoint", () => {
       const healthyRes = await fetch(healthServer.url);
       assert.equal(healthyRes.status, 200);
       const healthyBody = (await healthyRes.json()) as Record<string, unknown>;
-      assert.deepEqual(Object.keys(healthyBody).sort(), [
-        "lastTick",
-        "lastTickAt",
-        "startedAt",
-        "status",
-      ]);
+      assert.deepEqual(Object.keys(healthyBody).sort(), ["lastTick", "lastTickAt", "startedAt", "status"]);
       assert.equal(healthyBody.status, "ok");
       assert.equal(typeof healthyBody.lastTickAt, "string");
       assert.deepEqual(healthyBody.lastTick, tickResult);
@@ -1005,8 +996,14 @@ describe("keeper RPC retry & backoff", () => {
     assert.deepEqual(attemptsBySub.get("2"), { isDue: 1, charge: 5 });
     assert.deepEqual(attemptsBySub.get("3"), { isDue: 1, charge: 1 });
     assert.deepEqual(delays, [
-      100, 200, 250, 250, // sub 1 isDue exhausted
-      100, 200, 250, 250, // sub 2 charge exhausted
+      100,
+      200,
+      250,
+      250, // sub 1 isDue exhausted
+      100,
+      200,
+      250,
+      250, // sub 2 charge exhausted
     ]);
   });
 

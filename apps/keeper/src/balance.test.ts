@@ -18,7 +18,10 @@ const fakeChain = (stroops: bigint | Error): BalanceSource => ({
 
 function recorder() {
   const lines: { level: string; msg: string; fields: Record<string, unknown> }[] = [];
-  const at = (level: string) => (msg: string, fields: Record<string, unknown> = {}) => lines.push({ level, msg, fields });
+  const at =
+    (level: string) =>
+    (msg: string, fields: Record<string, unknown> = {}) =>
+      lines.push({ level, msg, fields });
   const log: Logger = { debug: at("debug"), info: at("info"), warn: at("warn"), error: at("error") };
   return { log, lines };
 }
@@ -57,7 +60,10 @@ describe("low balance warning (#158)", () => {
     const { log, lines } = recorder();
     const check = await checkBalance(fakeChain(xlm(100)), ACCOUNT, 5, TESTNET_PASSPHRASE, log);
     assert.equal(check?.low, false);
-    assert.deepEqual(lines.map((l) => l.level), ["debug"]);
+    assert.deepEqual(
+      lines.map((l) => l.level),
+      ["debug"],
+    );
   });
 
   it("a failed read is a warning, not a crash", async () => {

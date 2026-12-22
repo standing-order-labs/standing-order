@@ -62,7 +62,13 @@ describe("state file version (#165)", () => {
   it("refuses a file from a newer keeper with a clear message and leaves it untouched", async () => {
     await withTempDir(async (dir) => {
       const path = join(dir, "state.json");
-      const newer = JSON.stringify({ version: STATE_VERSION + 1, cursor: 99, lastEventId: null, candidates: [], shards: [1] });
+      const newer = JSON.stringify({
+        version: STATE_VERSION + 1,
+        cursor: 99,
+        lastEventId: null,
+        candidates: [],
+        shards: [1],
+      });
       await writeFile(path, newer, "utf8");
 
       await assert.rejects(loadState(path), (err: Error) => {

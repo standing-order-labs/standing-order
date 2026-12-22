@@ -10,7 +10,9 @@ import { buildInfo, buildInfoFields, formatBuildInfo, gitCommitFromEnv, readPack
 
 describe("build info at startup (#174)", () => {
   it("reads the keeper's own package.json version", () => {
-    const pkg = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")) as { version: string };
+    const pkg = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")) as {
+      version: string;
+    };
     assert.equal(readPackageVersion(), pkg.version);
   });
 

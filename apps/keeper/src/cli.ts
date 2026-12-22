@@ -9,8 +9,7 @@ export interface CliFlags {
 }
 
 export function parseFlags(argv: string[]): CliFlags {
-  const statePath =
-    process.env["KEEPER_STATE_PATH"]?.trim() || `${process.cwd()}/.keeper-state.json`;
+  const statePath = process.env["KEEPER_STATE_PATH"]?.trim() || `${process.cwd()}/.keeper-state.json`;
   return {
     once: argv.includes("--once"),
     reconcile: argv.includes("--reconcile"),

@@ -1,12 +1,4 @@
-import {
-  Contract,
-  Keypair,
-  TransactionBuilder,
-  nativeToScVal,
-  rpc,
-  scValToNative,
-  xdr,
-} from "@stellar/stellar-sdk";
+import { Contract, Keypair, TransactionBuilder, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import type { Config } from "./config.js";
 import { firstLine, parseSimulationError } from "./contract-errors.js";
 import { sleep } from "./util.js";
@@ -144,11 +136,7 @@ export function isTransientRpcError(err: unknown, seen = new Set<unknown>()): bo
 }
 
 /** Contract events the keeper cares about, as emitted by subscription-manager. */
-export type KeeperEventName =
-  | "subscribed"
-  | "cancelled"
-  | "plan_deactivated"
-  | "charged";
+export type KeeperEventName = "subscribed" | "cancelled" | "plan_deactivated" | "charged";
 
 /** A normalized, indexer-facing view of a contract event. */
 export interface KeeperEvent {
@@ -203,7 +191,14 @@ export type ChargeSimulation =
 /** The RPC calls `StellarChain` makes. `rpc.Server` satisfies it; tests pass a fake. */
 export type ChainRpc = Pick<
   rpc.Server,
-  "getAccount" | "getAccountEntry" | "getNetwork" | "simulateTransaction" | "sendTransaction" | "getTransaction" | "getLatestLedger" | "getEvents"
+  | "getAccount"
+  | "getAccountEntry"
+  | "getNetwork"
+  | "simulateTransaction"
+  | "sendTransaction"
+  | "getTransaction"
+  | "getLatestLedger"
+  | "getEvents"
 >;
 
 export interface StellarChainOptions {
@@ -222,12 +217,7 @@ function simulationFailure(method: string, error: string): string {
   return `simulation of ${method} failed: ${firstLine(error)}${suffix}`;
 }
 
-const EVENT_NAMES: KeeperEventName[] = [
-  "subscribed",
-  "cancelled",
-  "plan_deactivated",
-  "charged",
-];
+const EVENT_NAMES: KeeperEventName[] = ["subscribed", "cancelled", "plan_deactivated", "charged"];
 
 function decodeTopics(raw: xdr.ScVal[]): string[] {
   return raw.map((t) => {
@@ -240,11 +230,7 @@ function decodeTopics(raw: xdr.ScVal[]): string[] {
   });
 }
 
-function toKeeperEvent(
-  eventId: string,
-  ledger: number,
-  topics: xdr.ScVal[],
-): KeeperEvent | null {
+function toKeeperEvent(eventId: string, ledger: number, topics: xdr.ScVal[]): KeeperEvent | null {
   const decoded = decodeTopics(topics);
   const name = decoded[0] as KeeperEventName | undefined;
   if (!name || !EVENT_NAMES.includes(name)) {
