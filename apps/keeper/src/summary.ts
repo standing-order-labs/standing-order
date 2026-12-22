@@ -6,6 +6,6 @@ import type { TickResult } from "./keeper.js";
  * failed there is no result, so `ok` is false and `error` says why.
  */
 export function formatSummary(result: TickResult | null, error?: string): string {
-    const body = result ? { ok: error === undefined, ...result } : { ok: false };
-    return JSON.stringify(error === undefined ? body : { ...body, error });
+  const body = result ? { ok: error === undefined, ...result } : { ok: false };
+  return JSON.stringify(error === undefined ? body : { ...body, error });
 }

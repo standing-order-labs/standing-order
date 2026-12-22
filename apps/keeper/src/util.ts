@@ -1,5 +1,5 @@
 export function sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // Stellar secret seeds: "S" followed by 55 base32 characters (RFC 4648,
@@ -9,25 +9,25 @@ const SECRET_SEED_PATTERN = /S[A-Z2-7]{55}/g;
 
 /** Replace any Stellar secret-seed-shaped substring with "[redacted]". */
 export function redactSecrets(value: string): string {
-    return value.replace(SECRET_SEED_PATTERN, "[redacted]");
+  return value.replace(SECRET_SEED_PATTERN, "[redacted]");
 }
 
 function rawErrorMessage(err: unknown): string {
-    if (err instanceof Error) {
-        return err.message;
+  if (err instanceof Error) {
+    return err.message;
+  }
+  if (typeof err === "object" && err !== null && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.length > 0) {
+      return msg;
     }
-    if (typeof err === "object" && err !== null && "message" in err) {
-        const msg = (err as { message?: unknown }).message;
-        if (typeof msg === "string" && msg.length > 0) {
-            return msg;
-        }
-    }
-    return String(err);
+  }
+  return String(err);
 }
 
 /** The message of any thrown value, with secret seeds redacted. */
 export function errorMessage(err: unknown): string {
-    return redactSecrets(rawErrorMessage(err));
+  return redactSecrets(rawErrorMessage(err));
 }
 
 /**
@@ -51,6 +51,6 @@ const NOT_DUE_CONTRACT_ERROR_CODE = 7;
  * network failure still counts as a real failure.
  */
 export function isNotDueError(err: unknown): boolean {
-    const message = errorMessage(err);
-    return new RegExp(`Error\\(Contract,\\s*#?${NOT_DUE_CONTRACT_ERROR_CODE}\\)`).test(message);
+  const message = errorMessage(err);
+  return new RegExp(`Error\\(Contract,\\s*#?${NOT_DUE_CONTRACT_ERROR_CODE}\\)`).test(message);
 }

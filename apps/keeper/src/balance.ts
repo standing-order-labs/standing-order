@@ -9,28 +9,28 @@ const STROOPS_PER_XLM = 10_000_000n;
 
 /** Anything that can report an account's native balance, in stroops. */
 export interface BalanceSource {
-    nativeBalanceStroops(account: string): Promise<bigint>;
+  nativeBalanceStroops(account: string): Promise<bigint>;
 }
 
 export interface BalanceCheck {
-    account: string;
-    balanceXlm: string;
-    minBalanceXlm: number;
-    low: boolean;
+  account: string;
+  balanceXlm: string;
+  minBalanceXlm: number;
+  low: boolean;
 }
 
 /** Stroops as a decimal XLM string without losing precision: 12345678n -> "1.2345678". */
 export function formatXlm(stroops: bigint): string {
-    const negative = stroops < 0n;
-    const abs = negative ? -stroops : stroops;
-    const whole = abs / STROOPS_PER_XLM;
-    const frac = (abs % STROOPS_PER_XLM).toString().padStart(7, "0").replace(/0+$/, "");
-    return `${negative ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
+  const negative = stroops < 0n;
+  const abs = negative ? -stroops : stroops;
+  const whole = abs / STROOPS_PER_XLM;
+  const frac = (abs % STROOPS_PER_XLM).toString().padStart(7, "0").replace(/0+$/, "");
+  return `${negative ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
 }
 
 /** Whether `stroops` is below `minXlm` (compared in stroops, so 4.9999999 counts). */
 export function isBelowMinimum(stroops: bigint, minXlm: number): boolean {
-    return stroops < BigInt(Math.round(minXlm * Number(STROOPS_PER_XLM)));
+  return stroops < BigInt(Math.round(minXlm * Number(STROOPS_PER_XLM)));
 }
 
 /**
@@ -41,35 +41,35 @@ export function isBelowMinimum(stroops: bigint, minXlm: number): boolean {
  * keeper.
  */
 export async function checkBalance(
-    source: BalanceSource,
-    account: string,
-    minBalanceXlm: number,
-    networkPassphrase: string,
-    log: Logger,
+  source: BalanceSource,
+  account: string,
+  minBalanceXlm: number,
+  networkPassphrase: string,
+  log: Logger,
 ): Promise<BalanceCheck | null> {
-    let stroops: bigint;
-    try {
-        stroops = await source.nativeBalanceStroops(account);
-    } catch (err) {
-        log.warn("could not read keeper balance", { account, error: err instanceof Error ? err.message : String(err) });
-        return null;
-    }
-    const check: BalanceCheck = {
-        account,
-        balanceXlm: formatXlm(stroops),
-        minBalanceXlm,
-        low: isBelowMinimum(stroops, minBalanceXlm),
-    };
-    if (check.low) {
-        const testnet = networkPassphrase.trim() === TESTNET_PASSPHRASE;
-        log.warn("keeper balance is low: charges stop when it cannot pay fees", {
-            account,
-            balanceXlm: check.balanceXlm,
-            minBalanceXlm,
-            ...(testnet ? { hint: `fund it from friendbot: https://friendbot.stellar.org/?addr=${account}` } : {}),
-        });
-    } else {
-        log.debug("keeper balance ok", { account, balanceXlm: check.balanceXlm, minBalanceXlm });
-    }
-    return check;
+  let stroops: bigint;
+  try {
+    stroops = await source.nativeBalanceStroops(account);
+  } catch (err) {
+    log.warn("could not read keeper balance", { account, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
+  const check: BalanceCheck = {
+    account,
+    balanceXlm: formatXlm(stroops),
+    minBalanceXlm,
+    low: isBelowMinimum(stroops, minBalanceXlm),
+  };
+  if (check.low) {
+    const testnet = networkPassphrase.trim() === TESTNET_PASSPHRASE;
+    log.warn("keeper balance is low: charges stop when it cannot pay fees", {
+      account,
+      balanceXlm: check.balanceXlm,
+      minBalanceXlm,
+      ...(testnet ? { hint: `fund it from friendbot: https://friendbot.stellar.org/?addr=${account}` } : {}),
+    });
+  } else {
+    log.debug("keeper balance ok", { account, balanceXlm: check.balanceXlm, minBalanceXlm });
+  }
+  return check;
 }

@@ -7,15 +7,15 @@
 import { checkHeartbeat } from "./heartbeat.js";
 
 checkHeartbeat()
-    .then((status) => {
-        if (status.healthy) {
-            console.log(`healthy: last tick ${Math.round(status.ageMs / 1000)}s ago`);
-            process.exit(0);
-        }
-        console.log(`unhealthy: ${status.reason}`);
-        process.exit(1);
-    })
-    .catch((err: unknown) => {
-        console.log(`unhealthy: ${err instanceof Error ? err.message : String(err)}`);
-        process.exit(1);
-    });
+  .then((status) => {
+    if (status.healthy) {
+      console.log(`healthy: last tick ${Math.round(status.ageMs / 1000)}s ago`);
+      process.exit(0);
+    }
+    console.log(`unhealthy: ${status.reason}`);
+    process.exit(1);
+  })
+  .catch((err: unknown) => {
+    console.log(`unhealthy: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });

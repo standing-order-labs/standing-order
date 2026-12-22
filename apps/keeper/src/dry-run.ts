@@ -12,26 +12,26 @@ export type DryRunOutcome = "would-succeed" | "would-fail" | "unknown";
  * logging that the subscription is due.
  */
 export async function reportDryRunCharge(chain: KeeperChain, subId: bigint, log: Logger): Promise<DryRunOutcome> {
-    if (!chain.simulateCharge) {
-        log.info("dry run: subscription is due", { subId });
-        return "unknown";
+  if (!chain.simulateCharge) {
+    log.info("dry run: subscription is due", { subId });
+    return "unknown";
+  }
+  try {
+    const sim = await chain.simulateCharge(subId);
+    if (sim.ok) {
+      log.info("dry run: charge would succeed", { subId, minResourceFee: sim.minResourceFee });
+      return "would-succeed";
     }
-    try {
-        const sim = await chain.simulateCharge(subId);
-        if (sim.ok) {
-            log.info("dry run: charge would succeed", { subId, minResourceFee: sim.minResourceFee });
-            return "would-succeed";
-        }
-        log.warn("dry run: charge would fail", {
-            subId,
-            ...(sim.code ? { code: sim.code } : {}),
-            ...(sim.name ? { reason: sim.name } : {}),
-            error: sim.error,
-        });
-        return "would-fail";
-    } catch (err) {
-        // The simulation itself could not run (RPC down, account missing...).
-        log.warn("dry run: charge simulation failed", { subId, error: errorMessage(err) });
-        return "unknown";
-    }
+    log.warn("dry run: charge would fail", {
+      subId,
+      ...(sim.code ? { code: sim.code } : {}),
+      ...(sim.name ? { reason: sim.name } : {}),
+      error: sim.error,
+    });
+    return "would-fail";
+  } catch (err) {
+    // The simulation itself could not run (RPC down, account missing...).
+    log.warn("dry run: charge simulation failed", { subId, error: errorMessage(err) });
+    return "unknown";
+  }
 }
