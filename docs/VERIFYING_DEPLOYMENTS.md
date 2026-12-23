@@ -18,8 +18,11 @@ Each release tag builds the optimized WASM in CI and attaches it, with its SHA-2
 To make verification meaningful, deploy the WASM **attached to the release** rather than a local rebuild. Local builds on different machines or toolchains can produce different bytes, which would show up as a mismatch even for identical source.
 
 ```bash
-stellar contract deploy --wasm subscription_manager.optimized.wasm --source-account deployer --network testnet
+stellar contract deploy --wasm subscription_manager.optimized.wasm --source-account deployer --network testnet \
+  -- --admin "$(stellar keys address deployer)"
 ```
+
+Everything after `--` goes to the contract's constructor, which sets the admin. The v0.2.0 release has no constructor and does not take this argument.
 
 ## What this does not prove
 
