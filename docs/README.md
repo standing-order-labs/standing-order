@@ -19,6 +19,10 @@
 | [ALLOWANCE_COOKBOOK.md](ALLOWANCE_COOKBOOK.md) | Sizing a token allowance and its expiry ledger, with worked examples |
 | [INTEGRATION.md](INTEGRATION.md) | Merchant integration walkthrough: create a plan, subscribe, run a keeper, cancel |
 | [FAQ.md](FAQ.md) | Common questions |
+| [LOCAL_NETWORK.md](LOCAL_NETWORK.md) | Running a standalone Stellar network and deploying locally |
+| [DESIGN_ALTERNATIVES.md](DESIGN_ALTERNATIVES.md) | Allowance, vault and escrow design comparison |
+| [SUBSCRIBER_GUIDE.md](SUBSCRIBER_GUIDE.md) | Subscriber allowance, status and cancellation safety |
+| [WALLET_INTEGRATION.md](WALLET_INTEGRATION.md) | Wallet review, simulation and allowance-cleanup guidance |
 | [CONTRIBUTING_GUIDE.md](CONTRIBUTING_GUIDE.md) | Contribution workflow |
 | [FIRST_PULL_REQUEST.md](FIRST_PULL_REQUEST.md) | Fork, branch, check and open a first pull request |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |
@@ -29,9 +33,6 @@
 | [ROADMAP.md](ROADMAP.md) | Planned work |
 | [deployments/testnet.md](deployments/testnet.md) | Testnet contract IDs and setup |
 | [TESTNET_WALKTHROUGH.md](TESTNET_WALKTHROUGH.md) | Exercising the deployed contract step by step: plan, subscribe, charge |
-| [SUBSCRIBER_GUIDE.md](SUBSCRIBER_GUIDE.md) | Subscriber safety, allowance approval, status checks and cancellation |
-| [WALLET_INTEGRATION.md](WALLET_INTEGRATION.md) | Wallet review, simulation, display and allowance-cleanup guidance |
-| [DESIGN_ALTERNATIVES.md](DESIGN_ALTERNATIVES.md) | Neutral comparison of allowance, vault and escrow payment designs |
 | [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md) | What reviewers check in pull requests |
 | [ISSUE_GUIDELINES.md](ISSUE_GUIDELINES.md) | How issues are written, sized and claimed |
 | [PR_SECURITY.md](PR_SECURITY.md) | Checks and settings that protect against malicious pull requests |
