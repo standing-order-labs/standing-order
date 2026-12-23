@@ -16,23 +16,29 @@ Releases are cut by a maintainer. Every release updates the contract version, th
    git push origin vX.Y.Z
    ```
 
-6. **Build and deploy** to testnet:
+6. **Wait for the release workflow.** Pushing the tag runs `.github/workflows/release.yml`, which builds the optimized WASM and attaches it, with its SHA-256, to a **draft** GitHub release.
+7. **Deploy the released artifact** to testnet. Do not deploy a local rebuild: its bytes can differ from the published file.
 
    ```bash
-   ./scripts/build.sh subscription-manager
-   ./scripts/deploy.sh subscription-manager testnet deployer
+   gh release download vX.Y.Z --dir release-artifacts
+   (cd release-artifacts && sha256sum -c subscription_manager.optimized.wasm.sha256)
+   stellar contract deploy --wasm release-artifacts/subscription_manager.optimized.wasm \
+     --source-account deployer --network testnet \
+     -- --admin "$(stellar keys address deployer)"
    ```
 
-7. **Allow the payment token.** The constructor sets the admin during deployment, so there is no separate initialization step. Allow the payment token with `allow_token`. Run `./scripts/testnet-setup.sh <contract-id> <source-account>`, or use the exact commands in `docs/deployments/testnet.md`.
-8. **Record the deployment** in `docs/deployments/testnet.md`: contract ID, WASM hash and date. Update every other place that names the contract ID.
-9. **Publish the GitHub release** from the tag and paste the changelog section.
+8. **Allow the payment token.** The constructor sets the admin during deployment, so there is no separate initialization step. Run `./scripts/testnet-setup.sh <contract-id> <source-account>`, or use the exact commands in `docs/deployments/testnet.md`.
+9. **Verify the deployment** and record the result. See `docs/VERIFYING_DEPLOYMENTS.md`.
+
+   ```bash
+   ./scripts/verify-deployment.sh <contract-id> release-artifacts/subscription_manager.optimized.wasm testnet
+   ```
+
+10. **Record the deployment** in `docs/deployments/testnet.md`: contract ID, WASM hash and date. Update every other place that names the contract ID, and regenerate the SDK bindings with `./scripts/generate-bindings.sh`.
+11. **Publish the GitHub release.** Paste the changelog section into the draft's notes and publish it. Publishing starts `.github/workflows/sdk-release-tarball.yml`, which attaches the SDK package built from the tag.
 
 ## Rules
 
 - Never reuse or move a published tag.
 - Never commit secret keys or `.env` files.
 - A deployed contract whose version or hash does not match the tagged code must be redeployed, not documented as-is.
-
-## Verify the deployment
-
-After deploying the released artifact, run `./scripts/verify-deployment.sh <contract-id> subscription_manager.optimized.wasm testnet` and record the result. See `docs/VERIFYING_DEPLOYMENTS.md`.
