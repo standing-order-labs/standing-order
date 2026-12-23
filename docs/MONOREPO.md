@@ -64,7 +64,7 @@ flowchart LR
 5. The web app and SDK read the same contract state and event schema.
 
 RPC is an availability and retention dependency. The keeper's event-driven
-index therefore has a reconciliation fallback; see [ADR 0011](adr/0009-event-driven-keeper-index.md)
+index therefore has a reconciliation fallback; see [ADR 0011](adr/0011-event-driven-keeper-index.md)
 and [ADR 0008](adr/0008-monorepo-layout.md).
 
 ## Repository boundaries

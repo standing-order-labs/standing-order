@@ -12,6 +12,6 @@ Short records of design decisions: what we chose, why, and what it costs. New de
 | [0006](0006-minimal-admin-and-pause.md) | A minimal admin that cannot touch funds | Accepted |
 | [0007](0007-token-allow-list.md) | Default-deny token allow-list | Accepted |
 | [0008](0008-monorepo-layout.md) | Monorepo layout | Accepted |
-| [0009](0009-two-step-plan-transfer.md) | Two-step transfer of plan ownership | Proposed |
+| [0009](0009-two-step-plan-transfer.md) | Two-step transfer of plan ownership | Accepted |
 | [0010](0010-reject-self-subscription.md) | Reject merchant self-subscription | Accepted |
-| [0011](0009-event-driven-keeper-index.md) | Event-driven keeper index | Accepted |
+| [0011](0011-event-driven-keeper-index.md) | Event-driven keeper index | Accepted |
