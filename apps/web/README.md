@@ -29,6 +29,10 @@ Open `http://localhost:3000`.
 | `npm run typecheck -w apps/web` | Run the TypeScript compiler without emitting files |
 | `npm test -w apps/web` | Run the unit tests |
 
+## Transaction status
+
+`components/TransactionStatus.tsx` shows a transaction as idle, pending, successful or failed, with an explorer link once there is a hash. Use it for any flow that signs or submits a transaction. Keep it mounted and change its `state`, so screen readers announce each step.
+
 ## Configuration
 
 | Variable | Default | Description |

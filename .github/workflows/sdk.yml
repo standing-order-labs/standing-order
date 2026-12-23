@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "packages/sdk/**"
+      - "packages/react/**"
       - "scripts/generate-bindings.sh"
       - "package.json"
       - "package-lock.json"
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - "packages/sdk/**"
+      - "packages/react/**"
       - "scripts/generate-bindings.sh"
       - "package.json"
       - "package-lock.json"
@@ -32,6 +34,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build -w packages/sdk
       - run: npm test -w packages/sdk
+      - name: Build and test the React hooks
+        run: |
+          npm run build -w packages/react
+          npm test -w packages/react
       - name: Generated file is marked and untouched by hand-written code
         run: |
           head -n 1 packages/sdk/src/generated/index.ts | grep -qx "// GENERATED FILE - DO NOT EDIT."

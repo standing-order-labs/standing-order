@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --import tsx lib/*.test.ts lib/*.test.mjs",
+    "test": "node --test --import tsx lib/*.test.ts lib/*.test.mjs components/*.test.tsx",
     "a11y": "node scripts/axe-check.mjs",
     "test:e2e": "playwright test"
   },

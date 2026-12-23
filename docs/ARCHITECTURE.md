@@ -1,5 +1,8 @@
 # Architecture
 
+See the [authorization matrix](AUTHORIZATION.md) for every public function's
+required authorizer, pause behavior, errors, and events.
+
 ## Goals
 
 1. Make recurring payments a reusable Soroban primitive for any SEP-41 token.

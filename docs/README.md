@@ -4,6 +4,7 @@
 | -------- | -------------- |
 | [API.md](API.md) | Every public contract function: caller, parameters, errors, events, pause behavior |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
+| [AUTHORIZATION.md](AUTHORIZATION.md) | Every public function's authorizer, pause behavior, errors, and events |
 | [MONOREPO.md](MONOREPO.md) | Mermaid overview of contract, keeper, web, SDK, docs, and CI boundaries |
 | [TIME_AND_STORAGE.md](TIME_AND_STORAGE.md) | Ledger timestamps, storage TTL and archival for newcomers |
 | [STORAGE.md](STORAGE.md) | Every contract storage key, value type, scope and TTL behavior |
