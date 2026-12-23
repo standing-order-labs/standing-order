@@ -16,7 +16,7 @@ Releases are cut by a maintainer. Every release updates the contract version, th
    git push origin vX.Y.Z
    ```
 
-6. **Wait for the release workflow.** Pushing the tag runs `.github/workflows/release.yml`, which builds the optimized WASM and attaches it, with its SHA-256, to a **draft** GitHub release.
+6. **Wait for the release workflow.** Pushing the tag runs `.github/workflows/release.yml`, which builds the optimized WASM and attaches it, with its SHA-256, to a **draft** GitHub release. If the run fails because of the workflow itself, fix it on `main` and build the same tag again with `gh workflow run release.yml -f tag=vX.Y.Z`. Do not move the tag.
 7. **Deploy the released artifact** to testnet. Do not deploy a local rebuild: its bytes can differ from the published file.
 
    ```bash
