@@ -63,7 +63,7 @@ See [API](API.md) for parameters and [event schema](EVENT_SCHEMA.md) for payload
 | `get_pending_merchant` | Permissionless | Allowed | None; returns optional pending merchant | None |
 | `is_paused` | Permissionless | Returns `true` | None | None |
 | `is_token_allowed` | Permissionless | Allowed | None; returns allow-list membership | None |
-| `version` | Permissionless | Allowed | None; currently returns `2` | None |
+| `version` | Permissionless | Allowed | None; currently returns `3` | None |
 
 ## Important boundaries
 
