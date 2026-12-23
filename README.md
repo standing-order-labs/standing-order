@@ -11,7 +11,7 @@ Standing Order is an open-source Soroban contract that fills that gap: merchants
 
 > **Status:** `v0.3.0` is a hardened testnet release, not production software. It has **not been audited**. Do not use it with real funds.
 
-**Live on testnet:** contract `CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4` (details in [`docs/deployments/testnet.md`](docs/deployments/testnet.md)).
+**Live on testnet:** contract `CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I` (details in [`docs/deployments/testnet.md`](docs/deployments/testnet.md)).
 **Live demo:** <https://standing-order-six.vercel.app/>
 
 ## Why it matters

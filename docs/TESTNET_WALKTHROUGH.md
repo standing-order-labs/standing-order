@@ -5,7 +5,7 @@ Exercise the deployed `subscription-manager` contract on Stellar Testnet end to 
 ## Network and identities
 
 - Network: Stellar Testnet (`Test SDF Network ; September 2015`), passed as `--network testnet` on every `stellar` CLI call below.
-- Contract ID: `CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4` (`subscription-manager` v0.2.0; see `deployments/testnet.md` for the current row if a newer version has since been deployed).
+- Contract ID: `CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I` (`subscription-manager` v0.3.0; see `deployments/testnet.md` for the current row if a newer version has since been deployed).
 - You need two funded testnet identities: one acting as the **merchant**, one as the **subscriber**. They must be different accounts, since a merchant cannot subscribe to their own plan payment flow in any special way — this walkthrough just keeps the roles clear.
 - `<MERCHANT_IDENTITY>` / `<SUBSCRIBER_IDENTITY>` below are `stellar-cli` identity names (`stellar keys ...`), not raw secret keys. Never paste a secret key into a command history or a committed file.
 
@@ -43,7 +43,7 @@ The merchant creates a plan specifying the token, the amount charged per period 
 
 ```sh
 stellar contract invoke \
-  --id CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4 \
+  --id CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I \
   --source-account <MERCHANT_IDENTITY> \
   --network testnet \
   -- create_plan \
@@ -61,7 +61,7 @@ The subscriber must grant the contract a token allowance before `charge` can lat
 
 ```sh
 stellar contract invoke \
-  --id CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4 \
+  --id CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I \
   --source-account <SUBSCRIBER_IDENTITY> \
   --network testnet \
   -- subscribe_with_approval \
@@ -89,12 +89,12 @@ stellar contract invoke \
   --network testnet \
   -- approve \
   --from "$(stellar keys address <SUBSCRIBER_IDENTITY>)" \
-  --spender CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4 \
+  --spender CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I \
   --amount 100000000 \
   --expiration_ledger <LIVE_UNTIL_LEDGER>
 
 stellar contract invoke \
-  --id CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4 \
+  --id CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I \
   --source-account <SUBSCRIBER_IDENTITY> \
   --network testnet \
   -- subscribe \
@@ -108,7 +108,7 @@ stellar contract invoke \
 
 ```sh
 stellar contract invoke \
-  --id CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4 \
+  --id CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I \
   --source-account <MERCHANT_IDENTITY> \
   --network testnet \
   -- is_due \
@@ -119,7 +119,7 @@ Once it returns `true` (one period, e.g. 30 days for this example, after the sub
 
 ```sh
 stellar contract invoke \
-  --id CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4 \
+  --id CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I \
   --source-account <MERCHANT_IDENTITY> \
   --network testnet \
   -- charge \
@@ -134,7 +134,7 @@ The subscriber can cancel at any time:
 
 ```sh
 stellar contract invoke \
-  --id CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4 \
+  --id CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I \
   --source-account <SUBSCRIBER_IDENTITY> \
   --network testnet \
   -- cancel \

@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-Short, factual answers about how the `subscription-manager` contract behaves today (v0.2.0). Each answer is confirmed against [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) and the contract source in [`contracts/subscription-manager/src/lib.rs`](../contracts/subscription-manager/src/lib.rs). This page documents the current contract, not planned roadmap work.
+Short, factual answers about how the `subscription-manager` contract behaves today (v0.3.0). Each answer is confirmed against [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) and the contract source in [`contracts/subscription-manager/src/lib.rs`](../contracts/subscription-manager/src/lib.rs). This page documents the current contract, not planned roadmap work.
 
 ---
 

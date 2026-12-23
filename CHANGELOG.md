@@ -4,6 +4,10 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Changed
+
+- The SDK bindings, documentation and keeper examples use the v0.3.0 testnet contract. The bindings gain the ten functions added since v0.2.0.
+
 ## [0.3.0] - 2026-12-23
 
 This release changes the contract interface and has a new testnet contract. `version()` returns `3`. There is no in-place upgrade: see [docs/UPGRADES.md](docs/UPGRADES.md) for how to move plans and subscribers to a new deployment.

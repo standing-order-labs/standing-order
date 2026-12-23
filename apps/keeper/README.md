@@ -333,7 +333,7 @@ The RPC's event retention window is network-defined; production deployments shou
 Set `CONTRACT_IDS` to a comma-separated list of contract ids to serve several deployments (for example several testnet instances) from one keeper process. `CONTRACT_ID` keeps working for a single contract; setting both is a configuration error.
 
 ```bash
-CONTRACT_IDS=CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4,CC35ZGUDYXYVX3JLP4WK5SS4WTTY45ZLI6V53YY7DFOTJACCK5BTN56D
+CONTRACT_IDS=CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I,CC35ZGUDYXYVX3JLP4WK5SS4WTTY45ZLI6V53YY7DFOTJACCK5BTN56D
 ```
 
 - **Own state file per contract**, derived from its id next to `KEEPER_STATE_PATH`: `.keeper-state.json` becomes `.keeper-state.<CONTRACT_ID>.json`. With `CONTRACT_ID` the path is used unchanged, so existing deployments keep their cursor. To move a single-contract deployment to `CONTRACT_IDS` without a new bootstrap scan, rename its file to the derived name first.
