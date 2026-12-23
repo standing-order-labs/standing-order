@@ -6,6 +6,7 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
 | [MONOREPO.md](MONOREPO.md) | Mermaid overview of contract, keeper, web, SDK, docs, and CI boundaries |
 | [TIME_AND_STORAGE.md](TIME_AND_STORAGE.md) | Ledger timestamps, storage TTL and archival for newcomers |
+| [STORAGE.md](STORAGE.md) | Every contract storage key, value type, scope and TTL behavior |
 | [FLOWS.md](FLOWS.md) | Sequence diagrams for subscribe, charge, cancel and pause |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
 | [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) | Pausing, investigating and recovering from contract incidents |

@@ -15,7 +15,7 @@ What reviewers check, so contributors know what to expect before they open a pul
 - **Authorization.** Every state-changing function authorizes the right address, and the check happens before any state change or token call.
 - **Pause behavior.** `create_plan`, `subscribe` and `charge` respect the pause switch. `cancel` must keep working while paused.
 - **Arithmetic.** No unchecked arithmetic on amounts, periods or timestamps.
-- **Storage.** New entries extend their TTL and the storage layout is documented.
+- **Storage.** New entries extend their TTL and the key, value type, storage class and TTL behavior are documented and kept in sync in [STORAGE.md](STORAGE.md).
 - **Events and errors.** New events are listed in [EVENT_SCHEMA.md](EVENT_SCHEMA.md); new error codes are added to `errors.rs` and the documentation.
 - **Tokens.** The change does not assume a token behaves well; see [THREAT_MODEL.md](THREAT_MODEL.md).
 - **Interface changes.** A changed or removed public function is called out as breaking and noted in the changelog.
