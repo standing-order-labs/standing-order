@@ -1,6 +1,6 @@
 # ADR 0009: Two-step transfer of plan ownership
 
-**Status:** Proposed (awaiting maintainer approval in #148)
+**Status:** Accepted (#148, implemented in #176)
 
 ## Context
 

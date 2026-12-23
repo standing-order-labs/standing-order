@@ -3,11 +3,6 @@
 **Status:** Accepted
 **Date:** 2025-01-01
 
-> The repository already uses the filename `0009-two-step-plan-transfer.md` for
-> the plan-transfer decision. This decision keeps the issue-requested filename
-> for compatibility, but is numbered ADR 0011 so that two decisions do not share
-> an identity in the index.
-
 ## Context
 
 The keeper must find subscriptions that may be due without simulating every
