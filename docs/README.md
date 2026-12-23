@@ -19,6 +19,7 @@
 | [RESOURCE_USAGE.md](RESOURCE_USAGE.md) | CPU and memory baseline for `subscribe`, `charge` and `cancel` |
 | [ALLOWANCE_REVOCATION.md](ALLOWANCE_REVOCATION.md) | Revoking token allowances after cancelling |
 | [ALLOWANCE_COOKBOOK.md](ALLOWANCE_COOKBOOK.md) | Sizing a token allowance and its expiry ledger, with worked examples |
+| [CLI_CHEATSHEET.md](CLI_CHEATSHEET.md) | One Stellar CLI example for every public contract function |
 | [INTEGRATION.md](INTEGRATION.md) | Merchant integration walkthrough: create a plan, subscribe, run a keeper, cancel |
 | [FAQ.md](FAQ.md) | Common questions |
 | [LOCAL_NETWORK.md](LOCAL_NETWORK.md) | Running a standalone Stellar network and deploying locally |
@@ -29,6 +30,8 @@
 | [FIRST_PULL_REQUEST.md](FIRST_PULL_REQUEST.md) | Fork, branch, check and open a first pull request |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |
 | [KEEPER_OPERATIONS.md](KEEPER_OPERATIONS.md) | Running a keeper: funding, keys, logs, alerts, restarts, upgrades |
+| [MONITORING.md](MONITORING.md) | Watching a deployment through contract events, and what to alert on |
+| [UPGRADES.md](UPGRADES.md) | The no-upgrade policy, breaking changes and migration |
 | [RELEASING.md](RELEASING.md) | Release process |
 | [VERIFYING_DEPLOYMENTS.md](VERIFYING_DEPLOYMENTS.md) | Checking a deployed contract against a release |
 | [MAINNET_READINESS.md](MAINNET_READINESS.md) | What must be true before mainnet |

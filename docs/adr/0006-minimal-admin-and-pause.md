@@ -17,3 +17,5 @@ Keep the admin small: set once in the constructor at deployment, transfer in two
 - A compromised admin can pause the contract or change the allow-list for new plans, but cannot take funds.
 - There is no longer any window between deployment and admin assignment, and no entry point to reset the admin outside the two-step `nominate_admin` / `accept_admin` transfer.
 - Mainnet should use a multisig or similarly protected admin address, supplied as the constructor argument at deployment.
+- The deployed code and storage layout are immutable. A bug fix or breaking interface change means deploying a new contract and asking subscribers to approve it and subscribe again; see [UPGRADES.md](../UPGRADES.md).
+- Before considering upgradeability, a future design must have a reviewed storage-version protocol, an explicit admin trust model, a timelock and rollback story, a migration test for every persistent key, and a documented way for subscribers to opt out.

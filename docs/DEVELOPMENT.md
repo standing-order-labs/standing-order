@@ -45,6 +45,19 @@ reproduce every hosted CI environment. Record the OS, toolchain versions and
 the first failing command in a pull request when a platform-specific result
 differs.
 
+## Platforms tested in CI
+
+The `test-matrix` job in `.github/workflows/ci.yml` runs `cargo test --workspace`
+on Ubuntu, macOS and Windows with a separate cache per runner. `fail-fast` is
+disabled so a failure on one operating system does not hide a platform-specific
+failure on another. Formatting, lint and contract build checks remain in the
+Linux `check` job.
+
+If a Windows checkout reports path or linker errors, use a short checkout path
+and the MSVC Rust toolchain (the default for `rustup` on Windows). Git Bash is
+fine for the shell scripts, but `cargo` and `rustup` must resolve to the same
+toolchain from that shell.
+
 ## Markdown
 
 The Markdown lint workflow runs on pull requests that change Markdown files. Run
