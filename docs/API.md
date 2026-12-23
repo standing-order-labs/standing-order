@@ -11,7 +11,7 @@ event shapes indexers decode, see [`EVENT_SCHEMA.md`](EVENT_SCHEMA.md).
 
 ## Pause behavior at a glance
 
-`pause`/`unpause` (admin-only) gate five functions: `create_plan`, `subscribe`, `subscribe_with_approval`,
+`pause`/`unpause` (admin-only) gate six functions: `create_plan`, `subscribe`, `subscribe_with_approval`,
 `charge` (and therefore `charge_many`), `nominate_merchant` and `accept_merchant`. Every other mutating
 function, including `cancel` and `cancel_many`, works the same whether or not the contract is paused. Each
 section below states this explicitly rather than leaving it implied.
@@ -96,7 +96,8 @@ section below states this explicitly rather than leaving it implied.
 - **Parameters:** `merchant`; `token` — must be on the allow-list; `amount` — strictly positive; `period` —
   seconds, must be within `[MIN_PERIOD_SECS, MAX_PERIOD_SECS]` (1 hour to 10 years).
 - **Returns:** the new `plan_id` (`u64`).
-- **Errors:** `ContractPaused`, `InvalidAmount`, `InvalidPeriod`, `TokenNotAllowed`.
+- **Errors:** `ContractPaused`, `InvalidAmount`, `InvalidPeriod`, `TokenNotAllowed`, `IdExhausted` (the plan
+  id counter is at its maximum).
 - **Events:** `PlanCreated { plan_id, merchant, token, amount, period }` (topic: `plan_id`).
 - **Pause:** blocked while paused.
 
@@ -129,6 +130,16 @@ section below states this explicitly rather than leaving it implied.
 - **Errors:** `PlanNotFound`, `PlanInactive`.
 - **Events:** `TrialPeriodSet { plan_id, trial_period }` (topic: `plan_id`).
 - **Pause:** not gated.
+
+### `set_plan_metadata_hash(plan_id: u64, hash: BytesN<32>) -> Result<(), Error>`
+
+- **Caller / authorization:** the plan's merchant.
+- **Parameters:** `plan_id`; `hash` — a 32-byte hash of the plan's off-chain terms document. Calling it again
+  replaces the previous hash. The hash is informational: it does not affect `subscribe` or `charge`.
+- **Returns:** `()` on success.
+- **Errors:** `PlanNotFound`.
+- **Events:** `PlanMetadataHashSet { plan_id, hash }` (topic: `plan_id`).
+- **Pause:** not gated. Also allowed on a deactivated plan.
 
 ### `nominate_merchant(plan_id: u64, new_merchant: Address) -> Result<(), Error>`
 
@@ -169,8 +180,9 @@ section below states this explicitly rather than leaving it implied.
   `approve(subscriber, <this contract>, amount, live_until_ledger)` to allow future `charge` calls; this
   function does not grant an allowance itself.
 - **Returns:** the new `sub_id` (`u64`).
-- **Errors:** `ContractPaused`, `PlanNotFound`, `PlanInactive`, `DuplicateActiveSubscription`, `PlanFull`,
-  `ScheduleOverflow`. The plan's token `transfer` call (for the first period, when the plan has no trial)
+- **Errors:** `ContractPaused`, `PlanNotFound`, `PlanInactive`, `SelfSubscription` (the subscriber is the
+  plan's merchant), `DuplicateActiveSubscription`, `PlanFull`, `ScheduleOverflow`, `IdExhausted` (the
+  subscription id counter is at its maximum). The plan's token `transfer` call (for the first period, when the plan has no trial)
   can also fail at the token level if the subscriber's balance is insufficient; that surfaces as the
   token contract's own error, not one of this contract's.
 - **Events:** `Subscribed { sub_id, plan_id, subscriber }` (topics: `sub_id`, `plan_id`).
@@ -246,7 +258,7 @@ section below states this explicitly rather than leaving it implied.
 - **Parameters:** `sub_id`.
 - **Returns:** `()` on success. Extends the TTL of the subscription entry and its referenced plan entry
   without modifying either's stored value.
-- **Errors:** `SubscriptionNotFound`.
+- **Errors:** `SubscriptionNotFound`, `PlanNotFound`.
 - **Events:** none.
 - **Pause:** not gated.
 
@@ -254,18 +266,20 @@ section below states this explicitly rather than leaving it implied.
 
 ## Views (read-only, no authorization)
 
-None of the views below require authorization or check the pause flag, with the single exception of
-`is_due`, which is noted individually.
+None of the views below require authorization. Only `is_due` and `get_subscription_status` check the pause
+flag, as noted individually.
 
 | Function | Parameters | Returns | Pause |
 | --- | --- | --- | --- |
 | `get_plan(plan_id: u64)` | `plan_id` | `Result<Plan, Error>` — `Err(PlanNotFound)` if unknown | not gated |
 | `get_subscription(sub_id: u64)` | `sub_id` | `Result<Subscription, Error>` — `Err(SubscriptionNotFound)` if unknown | not gated |
+| `get_subscription_status(sub_id: u64)` | `sub_id` | `Result<SubscriptionStatus, Error>`: `Cancelled`, `Paused` (contract paused or plan inactive), `Due` or `Active`. `Err(SubscriptionNotFound)` if unknown, `Err(PlanNotFound)` if its plan is unavailable | **returns `Paused` while the contract is paused**, unless the subscription is cancelled |
+| `get_plan_metadata_hash(plan_id: u64)` | `plan_id` | `Option<BytesN<32>>`; `None` if the merchant has not set one or the plan does not exist | not gated |
 | `plan_count()` | — | `u64`, the number of plans ever created | not gated |
 | `subscription_count()` | — | `u64`, the number of subscriptions ever created | not gated |
 | `active_subscriber_count(plan_id: u64)` | `plan_id` | `u32`; `0` for an unknown plan id | not gated |
 | `list_subscriptions(subscriber: Address, start: u32, limit: u32)` | `subscriber`, 0-based `start`, `limit` | `Vec<u64>` of that subscriber's subscription ids (active and cancelled), creation order; empty if `limit == 0` or `start` is out of range | not gated |
-| `list_plans(merchant: Address, start: u32, limit: u32)` | `merchant`, 0-based `start`, `limit` | `Vec<u64>` of that merchant's plan ids (active and deactivated), creation order; empty if `limit == 0` or `start` is out of range | not gated |
+| `list_plans(merchant: Address, start: u32, limit: u32)` | `merchant`, 0-based `start`, `limit` | `Vec<u64>` of that merchant's plan ids (active and deactivated), in the order they were created or received; empty if `limit == 0` or `start` is out of range | not gated |
 | `is_due(sub_id: u64)` | `sub_id` | `bool` — `true` if `charge(sub_id)` would currently pass its time and status checks (does not check balance/allowance) | **returns `false` whenever the contract is paused**, even for a subscription that would otherwise be due |
 | `get_admin()` | — | `Option<Address>` | not gated |
 | `get_pending_admin()` | — | `Option<Address>` | not gated |
