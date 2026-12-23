@@ -68,6 +68,7 @@ Subscribers can use the [`subscriber guide`](docs/SUBSCRIBER_GUIDE.md) for allow
 | `set_max_subscribers` | merchant | Set or remove a plan's active-subscription cap. |
 | `deactivate_plan` | merchant | Stop new subscriptions and further charges on a plan. |
 | `set_trial_period` | merchant | Set or remove the free-trial period for new subscribers. |
+| `set_plan_metadata_hash` | merchant | Set a hash of a plan's off-chain terms so subscribers can verify them. |
 | `nominate_merchant` | merchant | Nominate a new merchant for a plan (step 1 of a two-step transfer). |
 | `cancel_merchant_nomination` | merchant | Withdraw a pending plan transfer. |
 | `accept_merchant` | nominee | Accept a plan; later charges and new subscriptions pay the new merchant. |
@@ -76,10 +77,12 @@ Subscribers can use the [`subscriber guide`](docs/SUBSCRIBER_GUIDE.md) for allow
 | `cancel` | subscriber | Cancel an active subscription. |
 | `cancel_many` | subscriber | Cancel up to 25 of your subscriptions in one transaction, all or nothing. |
 | `charge` | anyone | Pull the next payment once due. Missed periods are skipped. |
+| `charge_many` | anyone | Try to charge up to 25 subscriptions, with a result for each one. |
 | `bump_subscription` | anyone | Extend the subscription and linked plan TTLs without changing stored values. |
 | `get_plan` | anyone | Read a plan by `plan_id`. |
 | `get_subscription` | anyone | Read a subscription by `sub_id`. |
 | `get_subscription_status` | anyone | Read whether a subscription is active, due, cancelled, or paused. |
+| `get_plan_metadata_hash` | anyone | Read a plan's off-chain terms hash, if set. |
 | `plan_count` | anyone | Return the number of plans created. |
 | `subscription_count` | anyone | Return the number of subscriptions created. |
 | `active_subscriber_count` | anyone | Return the active-subscriber count for a plan. |
