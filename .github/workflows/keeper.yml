@@ -5,12 +5,15 @@ on:
     branches: [main]
     paths:
       - "apps/keeper/**"
+      # contract-errors.test.ts compares the keeper's error table with this file.
+      - "contracts/subscription-manager/src/errors.rs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/keeper.yml"
   pull_request:
     paths:
       - "apps/keeper/**"
+      - "contracts/subscription-manager/src/errors.rs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/keeper.yml"
@@ -30,6 +33,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck -w apps/keeper
       - run: npm run build -w apps/keeper
+      - run: npm test -w apps/keeper
 
   lint:
     runs-on: ubuntu-latest
