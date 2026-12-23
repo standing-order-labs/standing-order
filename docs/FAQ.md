@@ -88,3 +88,109 @@ The merchant sets the trial with `set_trial_period(plan_id, trial_period)` (the 
 - Existing subscriptions remain `Active` in storage and can still be cancelled by their subscribers.
 
 Deactivation stops new business without touching existing subscriptions' on-chain state. The merchant can also deactivate while paused.
+
+---
+
+## Troubleshooting common Stellar CLI errors
+
+The examples below assume the contract ID, token ID, source identity and network
+were copied from the intended deployment. Run read-only checks with `--send no`
+while diagnosing a problem, and never paste a secret key into a command or issue.
+
+### `txBadSeq` or `bad sequence number`
+
+**Cause:** another transaction from the same source account was confirmed after
+the transaction was built, or two signing attempts reused the same sequence.
+
+**Fix:** discard the stale transaction, wait for the previous transaction to be
+confirmed, and rebuild with the current account sequence. Do not blindly resubmit
+the same signed envelope; inspect its hash and status first.
+
+### `txInsufficientFee` or `insufficient fee`
+
+**Cause:** the transaction's inclusion fee or Soroban resource fee is below the
+network's current minimum, or the source account cannot cover the fee.
+
+**Fix:** simulate/rebuild with the current CLI and fee settings, check the source
+account's XLM balance, and retry only after confirming that the earlier transaction
+did not succeed. The contract does not collect a payment fee; the submitting
+account pays the network fee.
+
+### `contract not found`, `unknown contract`, or an invalid contract ID
+
+**Cause:** the ID belongs to another network, the deployment was reset, or the
+value contains a typo. A local standalone reset invalidates every old contract ID.
+
+**Fix:** compare the ID with `docs/deployments/<network>.md`, call `get_admin` with
+`--send no`, and confirm the CLI network. For a local chain, redeploy with
+`./scripts/deploy.sh subscription-manager local <identity>` after a reset.
+
+### `AuthError`, `missing authorization`, or `not authorized`
+
+**Cause:** the transaction is signed by an account that is not the required
+subscriber, merchant or admin, or the wallet did not include the required auth
+entry. `cancel` requires the subscription's subscriber; `charge` is permissionless;
+admin functions require the current admin.
+
+**Fix:** check the caller documented in [`API.md`](API.md), use the matching
+`--source-account`, and sign the exact authorization tree. Never work around a
+failed authorization by replacing the destination or source address.
+
+### `simulation failed`
+
+**Cause:** the simulated transaction would fail before submission. Common causes
+include a paused contract, an inactive plan, a disallowed token when creating a
+plan, an invalid period, or an authorization/balance problem.
+
+**Fix:** read the plan or subscription with `--send no`, check `is_paused`,
+`is_token_allowed`, `get_subscription_status` and `is_due`, then correct the
+underlying state. Treat simulation output as a preview and re-simulate after any
+transaction input changes.
+
+### `HostError: ... archived` or `entry not found`
+
+**Cause:** a persistent contract entry passed its TTL and was archived, or the
+requested ID never existed on this deployment. TTL applies to plans and
+subscriptions as described in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+**Fix:** use the network's restore-entry flow before invoking a method that needs
+the archived entry, then call `bump_subscription` when the entry is available.
+If the ID is unknown, verify the contract ID and subscription/plan ID instead;
+restoring cannot recover a record that was never created.
+
+### `PaymentFailed`
+
+**Cause:** `charge` called the token's `transfer_from`, but the subscriber's
+balance, allowance or allowance expiry did not permit the fixed plan amount.
+
+**Fix:** check the token balance and allowance, fund the subscriber or grant a
+new finite allowance, then retry when `is_due` is true. The failed call leaves
+the subscription schedule and charge count unchanged; it does not create a
+partial payment.
+
+### `NotDue`
+
+**Cause:** the subscription's `next_charge` is still in the future, or the
+contract is paused. `is_due` returns false while paused.
+
+**Fix:** read `get_subscription` and `is_due` with `--send no`, wait until the
+next charge time, and ensure the contract is unpaused. Do not loop-submit a
+transaction that is not due; the caller would only spend fees on failures.
+
+### `ContractPaused` or `AlreadyPaused`
+
+**Cause:** the admin emergency switch is active. It blocks plan creation,
+subscriptions, charges and plan transfers, while cancellation remains available.
+
+**Fix:** read `is_paused`. A current admin can call `unpause` after the incident
+has been reviewed. Subscribers can still call `cancel` while paused to stop
+future charges.
+
+### `TokenNotAllowed` or `TokenAlreadyAllowed`
+
+**Cause:** an admin allow-list operation does not match the current token state,
+or a merchant is creating a plan with a token that is not allow-listed.
+
+**Fix:** read `is_token_allowed` for the exact token contract. The admin must
+allow the token before `create_plan`; disallowing a token does not invalidate
+existing plans or subscriptions, as documented in [`API.md`](API.md).

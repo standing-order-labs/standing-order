@@ -17,6 +17,34 @@ cargo test --workspace
 
 `make check` runs the same commands if `make` is installed. On Windows you can run the three commands directly.
 
+## Platform verification
+
+The commands below are the supported contributor path. They intentionally use
+the same workspace commands on every operating system; only the shell used to
+copy the environment file and the optional `make` shortcut differs.
+
+| Step | Linux | macOS | Windows (PowerShell or Git Bash) |
+| --- | --- | --- | --- |
+| Install Rust and target | `rustup target add wasm32v1-none` | Same command | Same command in PowerShell or Git Bash |
+| Install Stellar CLI 25.2+ | `cargo install --locked stellar-cli` | Same command | Same command; MSVC toolchain is recommended |
+| Install keeper dependencies | `npm install` | Same command | Same command |
+| Configure keeper | `cp apps/keeper/.env.example apps/keeper/.env` | Same command | PowerShell: `Copy-Item apps/keeper/.env.example apps/keeper/.env`; Git Bash: use `cp` |
+| Run Rust checks | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` | Same commands | Same commands; run them directly rather than `make check` |
+| Run documentation checks | `npm run docs:links` and `npm run test:scripts` | Same commands | Same commands |
+
+The Linux commands are the reference path used by CI. macOS uses the same Rust
+and Node workspace tools; install them with `rustup` and the Node version
+manager of your choice. On Windows, use the MSVC Rust toolchain and Visual
+Studio C++ Build Tools. If `cargo test` reports a missing `dlltool.exe`, switch
+from the GNU toolchain to MSVC or run the commands in WSL. Git Bash is suitable
+for the repository scripts, but PowerShell is also supported for commands that
+do not depend on Bash syntax.
+
+These are development checks, not a claim that a contributor's machine can
+reproduce every hosted CI environment. Record the OS, toolchain versions and
+the first failing command in a pull request when a platform-specific result
+differs.
+
 ## Markdown
 
 The Markdown lint workflow runs on pull requests that change Markdown files. Run
@@ -49,6 +77,11 @@ PROPTEST_CASES=1000 cargo test -p subscription-manager prop_random_sequences
 On a failure proptest prints the shrunk operation sequence, which reproduces it.
 
 ## Building and deploying
+
+For a disposable standalone chain, see [`LOCAL_NETWORK.md`](LOCAL_NETWORK.md).
+It covers Docker quickstart, local funding, constructor initialization, native
+XLM allow-list setup, resets and Windows WSL/Git Bash notes. The commands below
+target a configured network such as Testnet:
 
 ```bash
 ./scripts/build.sh subscription-manager

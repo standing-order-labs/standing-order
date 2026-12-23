@@ -51,6 +51,8 @@ Merchant                    Subscriber                 Keeper (anyone)
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. The full [`docs/API.md`](docs/API.md) reference documents every public function with its caller, parameters, errors and events. A developer integrating against a live deployment should start with [`docs/INTEGRATION.md`](docs/INTEGRATION.md) instead, which walks through creating a plan, subscribing, running a keeper, and cancelling. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md). To exercise the live testnet contract yourself, step by step, see [`docs/TESTNET_WALKTHROUGH.md`](docs/TESTNET_WALKTHROUGH.md).
 
+Subscribers can use the [`subscriber guide`](docs/SUBSCRIBER_GUIDE.md) for allowance, status and cancellation safety. Wallet developers should read the [`wallet integration notes`](docs/WALLET_INTEGRATION.md), and teams comparing custody models can start with [`design alternatives`](docs/DESIGN_ALTERNATIVES.md).
+
 ## Contract API (`subscription-manager`)
 
 | Function          | Caller     | Description                                                       |
