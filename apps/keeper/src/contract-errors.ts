@@ -13,7 +13,6 @@ export const CONTRACT_ERRORS: Readonly<Record<number, string>> = {
   7: "NotDue",
   8: "PaymentFailed",
   9: "PlanAlreadyInactive",
-  10: "AdminAlreadyInitialized",
   11: "AdminNotInitialized",
   12: "NoPendingAdmin",
   13: "ContractPaused",
@@ -28,6 +27,8 @@ export const CONTRACT_ERRORS: Readonly<Record<number, string>> = {
   22: "SubscriberMismatch",
   23: "NoPendingMerchant",
   24: "NomineeIsMerchant",
+  25: "IdExhausted",
+  26: "SelfSubscription",
 };
 
 /** The error a failed simulation reports, e.g. `Error(Contract, #8)`. */
