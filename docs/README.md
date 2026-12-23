@@ -22,6 +22,9 @@
 | [ROADMAP.md](ROADMAP.md) | Planned work |
 | [deployments/testnet.md](deployments/testnet.md) | Testnet contract IDs and setup |
 | [TESTNET_WALKTHROUGH.md](TESTNET_WALKTHROUGH.md) | Exercising the deployed contract step by step: plan, subscribe, charge |
+| [SUBSCRIBER_GUIDE.md](SUBSCRIBER_GUIDE.md) | Subscriber safety, allowance approval, status checks and cancellation |
+| [WALLET_INTEGRATION.md](WALLET_INTEGRATION.md) | Wallet review, simulation, display and allowance-cleanup guidance |
+| [DESIGN_ALTERNATIVES.md](DESIGN_ALTERNATIVES.md) | Neutral comparison of allowance, vault and escrow payment designs |
 | [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md) | What reviewers check in pull requests |
 | [ISSUE_GUIDELINES.md](ISSUE_GUIDELINES.md) | How issues are written, sized and claimed |
 | [PR_SECURITY.md](PR_SECURITY.md) | Checks and settings that protect against malicious pull requests |
