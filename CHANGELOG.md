@@ -95,6 +95,7 @@ This release changes the contract interface and has a new testnet contract. `ver
 - Local network guide, CLI troubleshooting, changelog and glossary updates (#282).
 - Security guidance for merchants and subscribers, a keeper decision record and the monorepo overview (#285).
 - Platform setup, first pull request, incident response and admin multisig guides (#286).
+- Authorization matrix for every public function (#293).
 - Storage layout (#287), upgrade policy, monitoring guide and CLI cheat sheet (#283).
 - Testnet deployment records and setup steps (#62, #64), the live demo link (#92), and corrections to match the code (#288).
 - Issue templates and guidelines (#111, #123) and changelog formatting (#124).
@@ -102,6 +103,7 @@ This release changes the contract interface and has a new testnet contract. `ver
 ### Dependencies
 
 - GitHub Actions (#53, #86, #87, #88, #90, #97, #179, #180, #181) and npm development packages (#182).
+- `serde_json` 1.0.157 and `soroban-sdk` 29.0.1, which replaces yanked 29.0.0 runtime crates (#294).
 
 ## [0.2.0] - 2026-12-08
 
