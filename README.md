@@ -115,7 +115,7 @@ Do not grant an unlimited allowance. The existing separate `approve` then
 
 ## Quickstart
 
-Prerequisites: Rust (stable, 1.91+), the `wasm32v1-none` target, and [`stellar-cli`](https://developers.stellar.org/docs/tools/cli) 25.2+.
+Prerequisites: Rust (stable, 1.91+), the `wasm32v1-none` target, and [`stellar-cli`](https://developers.stellar.org/docs/tools/cli) 30.0+.
 
 ```bash
 git clone https://github.com/standing-order-labs/standing-order.git

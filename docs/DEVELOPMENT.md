@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Rust (stable, 1.91 or newer) with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
-- [`stellar-cli`](https://developers.stellar.org/docs/tools/cli) 25.2 or newer
+- [`stellar-cli`](https://developers.stellar.org/docs/tools/cli) 30.0 or newer
 - Node.js 20 or newer for the keeper (`apps/keeper`)
 - A bash shell (Git Bash on Windows is fine) for the scripts in `scripts/`
 
