@@ -4,9 +4,9 @@
 
 1. Make recurring payments a reusable Soroban primitive for any SEP-41 token.
 2. Keep custody with the subscriber: the contract never holds funds.
-3. Stay small and auditable: one contract, a narrowly scoped admin role, and no upgrade path in v0.2.
+3. Stay small and auditable: one contract, a narrowly scoped admin role, and no upgrade path.
 
-## Non-goals (v0.2)
+## Non-goals
 
 Fiat on/off-ramps, invoicing, proration, first-period discounts, usage-based billing, off-chain notifications. See the [roadmap](ROADMAP.md).
 

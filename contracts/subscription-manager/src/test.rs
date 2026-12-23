@@ -2315,7 +2315,7 @@ fn version_is_pinned_to_release() {
     let c = setup(&env);
 
     // Update this assertion together with the release steps in docs/RELEASING.md.
-    assert_eq!(c.client.version(), 2);
+    assert_eq!(c.client.version(), 3);
 }
 
 // ------------------------------------------------------------------ ttl bump
