@@ -95,10 +95,11 @@ similar key) through reads and writes. `now` is the current ledger sequence.
 
 ```mermaid
 stateDiagram-v2
+    state "Near expiry" as NearExpiry
     [*] --> Fresh: entry written, TTL = 30 days
-    Fresh --> Near expiry: TTL falls below 15-day threshold
-    Near expiry --> Fresh: extend_ttl(15d, 30d) bumps back to 30 days
-    Near expiry --> Archived: TTL reaches 0, entry moves to archival storage
+    Fresh --> NearExpiry: TTL falls below 15-day threshold
+    NearExpiry --> Fresh: extend_ttl(15d, 30d) bumps back to 30 days
+    NearExpiry --> Archived: TTL reaches 0, entry moves to archival storage
     Archived --> Fresh: restore pays to bring the entry back
 ```
 
