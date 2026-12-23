@@ -4,10 +4,13 @@
 | -------- | -------------- |
 | [API.md](API.md) | Every public contract function: caller, parameters, errors, events, pause behavior |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
+| [MONOREPO.md](MONOREPO.md) | Mermaid overview of contract, keeper, web, SDK, docs, and CI boundaries |
 | [FLOWS.md](FLOWS.md) | Sequence diagrams for subscribe, charge, cancel and pause |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
 | [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) | Pausing, investigating and recovering from contract incidents |
 | [ADMIN_MULTISIG.md](ADMIN_MULTISIG.md) | Creating and operating a multisig contract admin |
+| [SECURITY_FOR_MERCHANTS.md](SECURITY_FOR_MERCHANTS.md) | Security guidance and checklist for plan publishers |
+| [SECURITY_FOR_SUBSCRIBERS.md](SECURITY_FOR_SUBSCRIBERS.md) | Security guidance and checklist for allowance holders |
 | [adr/](adr/README.md) | Design decisions and their trade-offs |
 | [GLOSSARY.md](GLOSSARY.md) | Project terms |
 | [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | Contract events for indexers |
