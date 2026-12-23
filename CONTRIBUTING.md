@@ -19,6 +19,8 @@ cargo test --workspace
 
 ## Workflow
 
+New to GitHub forks and pull requests? Follow the [first pull request walkthrough](docs/FIRST_PULL_REQUEST.md) before starting.
+
 1. Fork the repo and create a branch: `feat/<short-name>` or `fix/<short-name>`.
 2. Make your change with tests.
 3. Run the full check locally:

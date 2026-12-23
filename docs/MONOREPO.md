@@ -2,7 +2,7 @@
 
 Standing Order keeps the on-chain contract, the permissionless keeper, the web
 experience and operational documentation in one repository. The diagram shows
-the current data flow and the planned SDK boundary.
+the current data flow and the SDK boundary.
 
 ```mermaid
 flowchart LR
@@ -13,8 +13,8 @@ flowchart LR
 
   RPC[Soroban RPC]
   Keeper[apps/keeper\nevent cursor + due checks]
-  Web[apps/web\nplanned web experience]
-  SDK[packages/sdk\nplanned generated bindings]
+  Web[apps/web\nNext.js web app]
+  SDK[packages/sdk\ngenerated bindings and client]
   Docs[docs\nguides and ADRs]
   CI[.github/workflows\nchecks and releases]
 
@@ -40,12 +40,11 @@ flowchart LR
   durable cursor, simulates `is_due`, and submits permissionless `charge`
   transactions. Its state file and fee-paying account are operational
   concerns, not contract state.
-- **`apps/web`** is the planned subscriber/merchant web application. It should
+- **`apps/web`** is the subscriber/merchant web application. It should
   use the same contract interface and network configuration rather than
   duplicating contract rules in a backend.
-- **`packages/sdk`** is the planned integration boundary for generated bindings
-  and typed helpers. Until it exists, examples use the Stellar CLI and the
-  contract's public methods directly.
+- **`packages/sdk`** is the integration boundary: generated bindings and typed
+  helpers for the contract's public methods.
 - **`docs`** contains the threat model, event schema, runbooks and decision
   records. Documentation describes the deployed interfaces; it does not create
   an additional runtime dependency.
@@ -62,7 +61,7 @@ flowchart LR
    ready.
 4. The contract enforces allowance, pause and payment rules; a keeper failure
    cannot authorize a charge that the contract would reject.
-5. The web app and future SDK read the same contract state and event schema.
+5. The web app and SDK read the same contract state and event schema.
 
 RPC is an availability and retention dependency. The keeper's event-driven
 index therefore has a reconciliation fallback; see [ADR 0011](adr/0009-event-driven-keeper-index.md)
