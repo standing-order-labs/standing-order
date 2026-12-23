@@ -2,7 +2,7 @@
 
 Dates are intentionally omitted; milestones are ordered by priority. Each item maps to issues in the tracker.
 
-## v0.1 - Base contract (this release)
+## v0.1 - Base contract
 
 - [x] Plans, subscriptions, permissionless `charge`, cancellation
 - [x] Unit tests, CI, build/deploy scripts
@@ -12,7 +12,7 @@ Dates are intentionally omitted; milestones are ordered by priority. Each item m
 ## v0.2 - Hardening
 
 - [x] Property/fuzz tests for the scheduling math
-- [ ] Event assertions in tests
+- [x] Event assertions in tests
 - [x] Restore/extend-TTL helper for archived entries
 - [x] Pause switch and admin role (two-step transfer)
 - [x] Per-plan subscriber cap and token allow-list
@@ -20,17 +20,17 @@ Dates are intentionally omitted; milestones are ordered by priority. Each item m
 
 ## v0.3 - Tooling
 
-- [ ] TypeScript SDK generated from contract bindings, with examples
-- [ ] Keeper bot that watches due subscriptions and calls `charge`
-- [ ] Indexer-friendly event schema doc
-- [ ] CLI walkthrough in `docs/`
+- [x] TypeScript SDK generated from contract bindings, with examples
+- [x] Keeper bot that watches due subscriptions and calls `charge`
+- [x] Indexer-friendly event schema doc
+- [x] CLI walkthrough in `docs/`
 
 ## v0.4 - Features
 
 - [x] Free trials
 - [ ] Plan price updates with subscriber consent
 - [ ] Optional protocol fee configuration
-- [ ] Batch `charge_many` for keepers
+- [x] Batch `charge_many` for keepers
 
 ## v1.0 - Production
 
