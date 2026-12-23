@@ -6,6 +6,8 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, storage layout, authorization model |
 | [FLOWS.md](FLOWS.md) | Sequence diagrams for subscribe, charge, cancel and pause |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Actors, trust assumptions, mitigations, open risks |
+| [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) | Pausing, investigating and recovering from contract incidents |
+| [ADMIN_MULTISIG.md](ADMIN_MULTISIG.md) | Creating and operating a multisig contract admin |
 | [adr/](adr/README.md) | Design decisions and their trade-offs |
 | [GLOSSARY.md](GLOSSARY.md) | Project terms |
 | [EVENT_SCHEMA.md](EVENT_SCHEMA.md) | Contract events for indexers |
@@ -15,6 +17,7 @@
 | [INTEGRATION.md](INTEGRATION.md) | Merchant integration walkthrough: create a plan, subscribe, run a keeper, cancel |
 | [FAQ.md](FAQ.md) | Common questions |
 | [CONTRIBUTING_GUIDE.md](CONTRIBUTING_GUIDE.md) | Contribution workflow |
+| [FIRST_PULL_REQUEST.md](FIRST_PULL_REQUEST.md) | Fork, branch, check and open a first pull request |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Local setup, checks, troubleshooting |
 | [KEEPER_OPERATIONS.md](KEEPER_OPERATIONS.md) | Running a keeper: funding, keys, logs, alerts, restarts, upgrades |
 | [RELEASING.md](RELEASING.md) | Release process |
