@@ -8,7 +8,7 @@ Standing Order is **pre-audit and testnet only**. Please do not use it with real
 
 | Version | Supported |
 | ------- | --------- |
-| Latest `0.2.x` (testnet) | Yes |
+| Latest `0.3.x` (testnet) | Yes |
 | Older releases | No |
 
 ## Reporting a vulnerability

@@ -726,7 +726,7 @@ impl SubscriptionManager {
 
     /// Contract version, bumped on every release.
     pub fn version(_env: Env) -> u32 {
-        2
+        3
     }
 }
 

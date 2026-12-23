@@ -9,7 +9,7 @@
 Stellar has fast, cheap stablecoin payments, but no standard way to say *"charge me 10 USDC every month until I cancel."*
 Standing Order is an open-source Soroban contract that fills that gap: merchants publish plans, subscribers opt in once, and anyone can trigger each due payment. Funds move straight from subscriber to merchant, and the contract never holds a balance.
 
-> **Status:** `v0.2.0` is a hardened testnet release, not production software. It has **not been audited**. Do not use it with real funds.
+> **Status:** `v0.3.0` is a hardened testnet release, not production software. It has **not been audited**. Do not use it with real funds.
 
 **Live on testnet:** contract `CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4` (details in [`docs/deployments/testnet.md`](docs/deployments/testnet.md)).
 **Live demo:** <https://standing-order-six.vercel.app/>
@@ -27,7 +27,7 @@ Standing Order is an open-source Soroban contract that fills that gap: merchants
 - **Permissionless `charge`**: anyone (a keeper bot, the merchant, the subscriber) can trigger a due payment. Destination, amount and timing are fixed by the plan, so the caller cannot change them.
 - **First period paid on `subscribe`**, so merchants are paid immediately and the subscriber's balance is verified up front. A merchant can opt a plan into a free trial instead, which defers the first payment to the end of the trial.
 - **Missed periods are skipped, never back-billed**, to avoid surprise multi-month charges after keeper downtime.
-- **No upgrade path in v0.2**, by design. A two-step admin role is limited to initial setup, token allow-list management, and emergency pause/unpause controls.
+- **No upgrade path**, by design. A two-step admin role is limited to initial setup, token allow-list management, and emergency pause/unpause controls.
 
 ## Related work
 

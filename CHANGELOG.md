@@ -4,52 +4,104 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
-### Breaking
+## [0.3.0] - 2026-12-23
 
-- The admin is now set by the contract's constructor, atomically at deployment, instead of a separate `init_admin` call. `init_admin` no longer exists; deployment tooling must pass `-- --admin <ADDRESS>` to `stellar contract deploy` (see `scripts/deploy.sh`). Error code 10 (`AdminAlreadyInitialized`) is retired and not reused. Closes the admin front-running window described in `docs/THREAT_MODEL.md` item 6 (`#112`).
+This release changes the contract interface and has a new testnet contract. `version()` returns `3`. There is no in-place upgrade: see [docs/UPGRADES.md](docs/UPGRADES.md) for how to move plans and subscribers to a new deployment.
 
-### Added
+### Removed
 
-- Tests that `TokenAllowed` and `TokenDisallowed` include their token address and failed allow-list changes emit no event (`#135`).
-- `get_subscription_status(sub_id)` reports whether a subscription is active, due, cancelled or paused without changing its stored status (`#146`).
-- `set_plan_metadata_hash(plan_id, hash)` and `get_plan_metadata_hash(plan_id)` let a merchant anchor and a subscriber verify a 32-byte hash of a plan's off-chain terms document. Stored separately from `Plan`, merchant-only, allowed while paused, and emits `PlanMetadataHashSet`. Has no effect on `create_plan`, `subscribe` or `charge` (`#113`).
-- A keeper outcome log: with `OUTCOME_LOG_PATH` set, every failed `is_due` check or failed `charge` appends one append-only JSON line recording what the keeper saw. With `OUTCOME_LOG_SIGN=true`, each line is also signed with the keeper's existing key for offline verification. Disabled (no file written) unless `OUTCOME_LOG_PATH` is set (`#110`).
-- Tests pinning down `disallow_token`'s effect on existing plans and subscriptions: it blocks `create_plan` only, not `subscribe` (including new subscribers joining after the token was disallowed), `charge`, or `cancel` (`#114`).
-- `cancel_many(subscriber, sub_ids)` cancels up to `MAX_CANCEL_MANY` (25) of one subscriber's subscriptions in one transaction, all or nothing. It works while paused and emits a normal `Cancelled` event per subscription. New error `SubscriberMismatch` (22) (`#147`).
-- Two-step transfer of plan ownership: `nominate_merchant`, `cancel_merchant_nomination`, `accept_merchant` and `get_pending_merchant`, with `MerchantNominated`, `MerchantNominationCancelled` and `PlanTransferred` events and errors `NoPendingMerchant` (23) and `NomineeIsMerchant` (24). Existing subscriptions keep their terms and later charges pay the new merchant. Design in ADR 0009 (`#148`).
-- Tests and documentation for `active_subscriber_count`: it counts only active subscriptions, falls on every cancel, and reuses the subscriber-cap counter (`#150`).
-- Tests for keeper state persistence: a missing file starts fresh, a corrupt file fails with an error naming the path, and save/load round trips (`#70`).
-- Tests that each charge consumes exactly the plan amount of allowance, that an allowance for two periods stops the third charge with `PaymentFailed`, and that a failed charge leaves allowance, balances and the schedule unchanged (`#136`).
-- A test that a charge fails with `PaymentFailed` when the subscriber has enough allowance but a balance below the plan amount, leaving the subscription and the merchant balance unchanged (`#137`).
-- A test that `list_plans` keeps merchants with interleaved plan creation separate, in creation order, and returns an empty list for a merchant with no plans (`#143`).
-- A test that `list_subscriptions` retains cancelled ids in creation order after resubscription, with pagination independent of page size (`#142`).
-- A test that the read-only functions keep returning correct data while the contract is paused, and that `is_due` is false for every subscription until unpause (`#134`).
-- Web: `NEXT_PUBLIC_RPC_URL` and `NEXT_PUBLIC_NETWORK_PASSPHRASE` in `apps/web/lib/config.ts`, with testnet defaults. An RPC URL that is not an absolute `http`/`https` URL, or that contains credentials, fails the build with an error naming the variable. Documented in `apps/web/.env.example` and the web README, with unit tests run by `npm test -w apps/web` (`#197`).
+- **Breaking:** `init_admin`. The constructor now sets the admin when the contract is deployed, so `stellar contract deploy` needs `-- --admin <ADDRESS>`. This closes the window in which someone else could claim the admin role. Error code 10 (`AdminAlreadyInitialized`) is retired and will not be reused (#223).
 
 ### Changed
 
-- `subscribe` and `subscribe_with_approval` reject a plan's current merchant with `SelfSubscription` (`26`), recorded in ADR 0010 (`#151`).
-- `create_plan` rejects periods longer than `MAX_PERIOD_SECS` (ten 365-day years, 315,360,000 seconds) with `InvalidPeriod`. Existing plans are not affected (`#149`).
-- A corrupt keeper state file now fails with an error that names the file and suggests deleting it, instead of a bare JSON parse error (`#70`).
+- **Breaking:** a second active subscription to the same plan by the same subscriber is rejected with `DuplicateActiveSubscription` (20). Subscribing again after a cancel still works (#54).
+- **Breaking:** merchants cannot subscribe to their own plans: `SelfSubscription` (26), recorded in ADR 0010 (#265).
+- **Breaking:** `create_plan` rejects periods longer than `MAX_PERIOD_SECS` (ten 365-day years) with `InvalidPeriod` (#176).
+- When a plan or subscription id counter is exhausted, the contract returns `IdExhausted` (25) instead of panicking (#270).
+- `version()` returned `1` in the v0.2.0 tag and `2` in the v0.2.0 testnet deployment. It is `3` from this release (#61, #292).
 
-### Documentation and maintenance
+### Added
 
-- Added the localized web error and custom 404 pages, the RPC/network configuration
-  notes, and the current SDK and keeper integration guidance ([#198](https://github.com/standing-order-labs/standing-order/pull/198),
-  [#197](https://github.com/standing-order-labs/standing-order/pull/197),
-  [#271](https://github.com/standing-order-labs/standing-order/pull/271),
-  [#275](https://github.com/standing-order-labs/standing-order/pull/275),
-  [#278](https://github.com/standing-order-labs/standing-order/pull/278),
-  [#279](https://github.com/standing-order-labs/standing-order/pull/279)).
-- Added keeper operational improvements: retries, network checks, health and
-  metrics endpoints, dry-run simulation, state versioning and atomic writes,
-  graceful shutdown, failure webhooks and startup summaries (`#154`–`#181`,
-  grouped by feature; dependency-only updates are intentionally grouped).
-- Added contract/API regression coverage for error variants, pagination,
-  counters, paused reads, token behavior, schedule invariants and resource
-  measurements (`#127`–`#138`, `#142`–`#151`, grouped by theme).
-- CI and dependency maintenance pull requests are grouped here rather than
-  repeated as individual entries; behavior-changing work is listed above.
+#### Contract
+
+- `subscribe_with_approval` approves a bounded allowance and subscribes under one authorization (#56).
+- `charge_many` tries up to 25 charges in one call and returns a result for each (#58).
+- `cancel_many` cancels up to 25 of one subscriber's subscriptions, all or nothing (#176).
+- Two-step plan transfer: `nominate_merchant`, `cancel_merchant_nomination`, `accept_merchant` and `get_pending_merchant`, with three new events. Existing subscriptions keep their terms and later charges pay the new merchant (#176).
+- `get_subscription_status` reports whether a subscription is active, due, cancelled or paused (#185).
+- `set_plan_metadata_hash` and `get_plan_metadata_hash` let a merchant publish a hash of a plan's off-chain terms (#223).
+
+#### Keeper
+
+- `--dry-run` flag (#94), which now simulates each charge and reports the expected result (#274).
+- Startup validation of the contract id and key (#83), a startup summary without secrets (#267), and a check that the RPC serves the configured network (#235).
+- Retries with backoff for temporary RPC errors (#213), structured metrics and a `/healthz` endpoint (#214), and secret redaction in logs (#221).
+- Configurable fee and transaction timeout. `NotDue` is treated as harmless, so several keepers can run side by side (#225).
+- An optional outcome log for failed checks and charges, with optional signatures (#223).
+- Graceful shutdown that finishes the charge in progress (#268).
+- Low-balance warning, `--json-summary` and `LOG_LEVEL` (#235).
+- Exit codes for `--once`, poll jitter, backoff for subscriptions that keep failing, and state pruning (#236).
+- Versioned state files that are written atomically, and a non-root Docker image with a health check (#272).
+- Several contracts in one process with `CONTRACT_IDS` (#274).
+- Version and commit in the startup log, and an optional webhook for repeated failures (#275).
+- Docker Compose, Kubernetes CronJob and GitHub Actions examples (#273).
+
+#### Web demo
+
+- Next.js app (#91) with a Freighter connection and a read-only plan viewer (#232).
+- Contract version and admin read from the chain, a copy button, a docs page and Playwright smoke tests (#220).
+- Subscription lookup by id (#264), a network status page and social preview images (#227).
+- Allow-list check, English and Spanish content, and search metadata (#226).
+- Try-it page, a 320px layout fix and automated accessibility checks (#228).
+- `NEXT_PUBLIC_RPC_URL` and `NEXT_PUBLIC_NETWORK_PASSPHRASE`, validated at build time (#212).
+- Error boundary and custom 404 page (#278), Lighthouse budgets (#280), and a reusable transaction status component (#291).
+
+#### SDK and React hooks
+
+- `@standing-order/sdk`: TypeScript bindings generated from the contract (#262), with named contract errors, an allowance and subscribe helper, and runnable examples (#271).
+- ES module and CommonJS builds, and the `@standing-order/react` hooks package (#227).
+- API reference generation, a release tarball, RPC tests and a check for stale bindings (#229).
+
+#### Scripts and CI
+
+- `scripts/testnet-setup.sh` (#84), `scripts/verify-deployment.sh`, and a release workflow that builds the WASM (#66).
+- Releases are created as drafts (#290).
+- Pull request guard, malware scan and dependency hardening (#125), with later fixes (#276, #277).
+- Rust dependency audit (#279), Markdown lint (#96), documentation link check and other checks (#102), and repository automation (#85).
+- WASM size budget and a coverage target (#224), and Rust tests on Linux, macOS and Windows (#283).
+- Keeper and React tests run in CI (#289).
+
+### Fixed
+
+- A corrupt keeper state file fails with an error that names the file (#98).
+- The keeper's error table matches the contract's error codes (#289).
+
+### Tests
+
+- Lifecycle and allow-list events (#224, #186), every error variant, cancel authorization and unknown ids (#262), and `deactivate_plan` authorization (#264).
+- Random sequences of subscribe, charge and cancel (#233), id counters, resubscribing, pausing and timestamps near the maximum (#263), and fuzzed pagination (#269).
+- Allowance and balance failures, reads while paused, and plan order (#177), frozen and clawed-back holders, hourly charging and storage keys (#234).
+- TTL extension and resource usage (#225), and the cost of long lists (#266).
+- `disallow_token` with existing plans (#223), `MIN_PERIOD_SECS` boundaries (#178), pinned `version()` (#183), and subscription lists after resubscribing (#184).
+- Pagination edge cases (#100), admin functions (#101) and `is_due` (#107).
+- Keeper passes (#95) and state persistence (#98).
+
+### Documentation
+
+- API reference and merchant integration guide (#232), sequence diagrams (#221), testnet walkthrough (#224), FAQ (#63) and error codes table (#93).
+- Threat model, decision records, glossary, development and release guides (#65), and an update on duplicate subscriptions (#103).
+- Mainnet readiness checklist and keeper runbook (#264).
+- Subscriber, wallet and design comparison guides (#280), allowance cookbook (#281), and time and storage explained (#284).
+- Local network guide, CLI troubleshooting, changelog and glossary updates (#282).
+- Security guidance for merchants and subscribers, a keeper decision record and the monorepo overview (#285).
+- Platform setup, first pull request, incident response and admin multisig guides (#286).
+- Storage layout (#287), upgrade policy, monitoring guide and CLI cheat sheet (#283).
+- Testnet deployment records and setup steps (#62, #64), the live demo link (#92), and corrections to match the code (#288).
+- Issue templates and guidelines (#111, #123) and changelog formatting (#124).
+
+### Dependencies
+
+- GitHub Actions (#53, #86, #87, #88, #90, #97, #179, #180, #181) and npm development packages (#182).
 
 ## [0.2.0] - 2026-12-08
 
@@ -74,6 +126,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - Unit tests, CI, build/deploy scripts.
 - Architecture and roadmap documentation.
 
-[Unreleased]: https://github.com/standing-order-labs/standing-order/compare/v0.2.0...main
+[Unreleased]: https://github.com/standing-order-labs/standing-order/compare/v0.3.0...main
+[0.3.0]: https://github.com/standing-order-labs/standing-order/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/standing-order-labs/standing-order/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/standing-order-labs/standing-order/releases/tag/v0.1.0

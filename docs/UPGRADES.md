@@ -3,7 +3,7 @@
 ## Current policy: no in-place upgrades
 
 The `subscription-manager` contract has no upgrade entrypoint, proxy, or admin
-key that can replace its WASM. This is intentional for v0.1: subscribers can
+key that can replace its WASM. This is intentional: subscribers can
 reason about the code they approved, and an administrator cannot silently alter
 payment amounts, destinations, schedules, or token calls. The admin role is
 limited to pause and token allow-list operations; see [ADR 0006](adr/0006-minimal-admin-and-pause.md).
