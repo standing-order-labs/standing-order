@@ -141,20 +141,23 @@ To call the contract from TypeScript, use [`@standing-order/sdk`](packages/sdk/R
 
 ```text
 contracts/subscription-manager/   Soroban contract (lib, types, storage, events, tests)
-docs/                             Architecture, roadmap, deployment records, issue backlog
+docs/                             Architecture, roadmap, guides, deployment records
+apps/keeper/                      Keeper bot that calls `charge` on due subscriptions
+apps/web/                         Next.js demo
+packages/react/                   React hooks built on the SDK
 packages/sdk/                     @standing-order/sdk: TypeScript client generated from the contract
 scripts/                          build / test / deploy helpers
 .github/                          CI, issue + PR templates, Dependabot
 ```
 
-## Ecosystem (planned repositories)
+## Components
 
-| Repository                | Purpose                                                  | Status  |
+| Component                 | Purpose                                                  | Status  |
 | ------------------------- | -------------------------------------------------------- | ------- |
-| `standing-order`          | Soroban contracts (this repo)                            | Active  |
-| `standing-order-sdk`      | TypeScript SDK generated from the contract bindings      | In this repo as [`packages/sdk`](packages/sdk/README.md) |
-| `standing-order-keeper`   | Keeper bot that scans subscriptions and calls `charge`   | Planned |
-| `standing-order-app`      | Next.js demo with Freighter on testnet                   | In progress |
+| Contracts                 | Soroban contracts                                        | Active, in [`contracts/`](contracts/subscription-manager/README.md) |
+| SDK                       | TypeScript SDK generated from the contract bindings      | Active, in [`packages/sdk`](packages/sdk/README.md) |
+| Keeper                    | Keeper bot that scans subscriptions and calls `charge`   | Active, in [`apps/keeper`](apps/keeper/README.md) |
+| Web demo                  | Next.js demo with Freighter on testnet                   | In progress, in [`apps/web`](apps/web/README.md) |
 
 ## Roadmap
 
