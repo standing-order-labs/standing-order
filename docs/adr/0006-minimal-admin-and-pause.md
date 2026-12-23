@@ -1,37 +1,21 @@
-# ADR 0006: Minimal admin and pause model
+# ADR 0006: A minimal admin that cannot touch funds
 
-- **Status:** Accepted
-- **Date:** 2026-12-22
-- **Decision:** Keep a narrow, two-step admin role and a pause switch; do not add
-  contract upgradeability in v0.1.
+**Status:** Accepted
 
 ## Context
 
-Standing Order moves tokens directly from subscribers to merchants. An admin
-must therefore not be able to change a plan, take custody of funds, or rewrite
-the contract's rules after users have subscribed. The operational emergency
-control that is useful today is a pause for new plans, subscriptions and
-charges; cancellation remains available to subscribers.
+A shared contract needs an emergency stop and a way to restrict tokens. Powerful admins (upgrades, fund access) add trust assumptions that are hard to audit.
 
-## Decision details
+## Decision
 
-The initial admin is set once with `init_admin`. Rotation is a two-step
-`nominate_admin` / `accept_admin` flow so a typo or an accidental signature
-does not silently transfer control. The admin may `pause` and `unpause`, and
-manage the token allow-list. No upgrade entrypoint or proxy is present.
+Keep the admin small: set once in the constructor at deployment, transfer in two steps, pause and unpause, and manage the token allow-list. While paused, `create_plan`, `subscribe` and `charge` are blocked; `cancel` always works. The admin cannot move funds, edit plans or edit subscriptions, and there is no upgrade path.
 
-## Consequences and migration
+**Breaking change:** the admin used to be set by a separate `init_admin` call after deployment, which left a window where anyone could front-run it and claim the role first (`docs/THREAT_MODEL.md`, item 6). It is now a constructor argument, set atomically in the same transaction as deployment; `init_admin` no longer exists. Deployment and setup tooling (`scripts/deploy.sh`, `scripts/testnet-setup.sh`) were updated accordingly, and the previous error code 10 (`AdminAlreadyInitialized`) is retired, not reused.
 
-The deployed code and storage layout are immutable. A bug fix or breaking
-interface change requires deploying a new `subscription-manager` contract and
-asking subscribers to approve the new contract and subscribe again. Merchants
-must publish replacement plans; existing subscriptions continue to exist on
-the old contract until they are cancelled or naturally stopped. A migration
-tool must preserve an explicit mapping from old plan/subscription IDs to new
-IDs and must never move funds without the subscriber's authorization.
+## Consequences
 
-Before considering upgradeability, a future design must have a reviewed
-storage-version protocol, an explicit admin trust model, a timelock and
-rollback story, a migration test for every persistent key, and a documented
-way for subscribers to opt out. Adding an upgrade key merely to avoid a redeploy
-would violate the custody and auditability goals of this release.
+- A compromised admin can pause the contract or change the allow-list for new plans, but cannot take funds.
+- There is no longer any window between deployment and admin assignment, and no entry point to reset the admin outside the two-step `nominate_admin` / `accept_admin` transfer.
+- Mainnet should use a multisig or similarly protected admin address, supplied as the constructor argument at deployment.
+- The deployed code and storage layout are immutable. A bug fix or breaking interface change means deploying a new contract and asking subscribers to approve it and subscribe again; see [UPGRADES.md](../UPGRADES.md).
+- Before considering upgradeability, a future design must have a reviewed storage-version protocol, an explicit admin trust model, a timelock and rollback story, a migration test for every persistent key, and a documented way for subscribers to opt out.

@@ -6,6 +6,11 @@ In short: be respectful, assume good faith, give and accept constructive feedbac
 
 ## Enforcement
 
-Instances of unacceptable behavior may be reported to the maintainers at **franklinrichard2007@gmail.com**. All reports are reviewed and investigated promptly and confidentially. Maintainers may remove, edit or reject comments, commits, issues and other contributions that violate this Code of Conduct, and may temporarily or permanently ban contributors for behavior they deem inappropriate.
+Instances of unacceptable behavior may be reported to the maintainers at
+**<franklinrichard2007@gmail.com>**. All reports are reviewed and investigated
+promptly and confidentially. Maintainers may remove, edit or reject comments,
+commits, issues and other contributions that violate this Code of Conduct, and
+may temporarily or permanently ban contributors for behavior they deem
+inappropriate.
 
 The full text of the Contributor Covenant 2.1 applies and is incorporated here by reference.

@@ -1,0 +1,25 @@
+{
+  "name": "@standing-order/react",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test src/__tests__"
+  },
+  "peerDependencies": {
+    "@standing-order/sdk": "*",
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "react": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

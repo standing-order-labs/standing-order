@@ -7,8 +7,8 @@ The following example starts at a known ledger and asks for contract events:
 
 ```bash
 export RPC_URL=https://soroban-testnet.stellar.org
-export CONTRACT_ID=CC35ZGUDYXYVX3JLP4WK5SS4WTTY45ZLI6V53YY7DFOTJACCK5BTN56D
-export START_LEDGER=1
+export CONTRACT_ID=CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4
+export START_LEDGER=<RECENT_LEDGER> # must be inside the RPC retention window
 
 curl -sS "$RPC_URL" \
   -H 'Content-Type: application/json' \
@@ -34,7 +34,7 @@ archive or transaction history rather than assuming there were no events.
   pause event. Poll the view and alert when it changes to `true`; a future
   event should be added to the schema before relying on event-only monitoring.
 - **Admin transfer:** `nominate_admin` and `accept_admin` also have no typed
-  events in v0.1. Poll `get_admin` and alert on an unexpected value. This is
+  events. Poll `get_admin` and alert on an unexpected value. This is
   deliberate documentation of the current interface, not an invented event.
 - **Plan and subscription lifecycle:** alert on unexpected `PlanDeactivated`,
   `Cancelled`, `TokenAllowed` or `TokenDisallowed` events and reconcile their

@@ -17,6 +17,10 @@ export SUBSCRIBER=<SUBSCRIBER_ADDRESS>
 export TOKEN=<TOKEN_CONTRACT_ID>
 export PLAN_ID=1
 export SUB_ID=1
+export NEW_MERCHANT=<NEW_MERCHANT_ADDRESS>
+export METADATA_HASH=<32_BYTE_HEX_HASH>
+export ALLOWANCE=<FINITE_TOTAL_IN_SMALLEST_UNITS>
+export LIVE_UNTIL_LEDGER=<FUTURE_LEDGER>
 export START=0
 export LIMIT=25
 export NETWORK_ARGS="--network $NETWORK --rpc-url $RPC_URL"
@@ -29,8 +33,7 @@ and the other address placeholders are public Stellar addresses. Add
 ## Admin
 
 ```bash
-# Set the one-time admin.
-stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- init_admin --admin "$ADMIN"
+# The admin is set by the constructor at deployment (see scripts/deploy.sh).
 # Start and accept a two-step admin transfer.
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- nominate_admin --new_admin "$ADMIN"
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- accept_admin
@@ -52,10 +55,22 @@ stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- 
   --plan_id "$PLAN_ID" --trial_period 604800
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- set_max_subscribers \
   --plan_id "$PLAN_ID" --max_subscribers 100
+stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- set_plan_metadata_hash \
+  --plan_id "$PLAN_ID" --hash "$METADATA_HASH"
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- deactivate_plan --plan_id "$PLAN_ID"
+# Move a plan to a new merchant in two steps, or withdraw the nomination.
+stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- nominate_merchant \
+  --plan_id "$PLAN_ID" --new_merchant "$NEW_MERCHANT"
+stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- accept_merchant --plan_id "$PLAN_ID"
+stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- cancel_merchant_nomination --plan_id "$PLAN_ID"
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- subscribe \
   --subscriber "$SUBSCRIBER" --plan_id "$PLAN_ID"
+stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- subscribe_with_approval \
+  --subscriber "$SUBSCRIBER" --plan_id "$PLAN_ID" \
+  --allowance "$ALLOWANCE" --live_until_ledger "$LIVE_UNTIL_LEDGER"
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- cancel --sub_id "$SUB_ID"
+stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- cancel_many \
+  --subscriber "$SUBSCRIBER" --sub_ids "[\"$SUB_ID\"]"
 ```
 
 Before a non-trial subscription, the subscriber must approve the contract at
@@ -64,6 +79,7 @@ source account for the transaction fee:
 
 ```bash
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- charge --sub_id "$SUB_ID"
+stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- charge_many --sub_ids "[\"$SUB_ID\"]"
 stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- bump_subscription --sub_id "$SUB_ID"
 ```
 
@@ -71,7 +87,10 @@ stellar contract invoke --id "$CONTRACT_ID" --source "$SOURCE" $NETWORK_ARGS -- 
 
 ```bash
 stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- get_plan --plan_id "$PLAN_ID"
+stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- get_plan_metadata_hash --plan_id "$PLAN_ID"
+stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- get_pending_merchant --plan_id "$PLAN_ID"
 stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- get_subscription --sub_id "$SUB_ID"
+stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- get_subscription_status --sub_id "$SUB_ID"
 stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- plan_count
 stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- subscription_count
 stellar contract invoke --id "$CONTRACT_ID" $NETWORK_ARGS --send=no -- active_subscriber_count --plan_id "$PLAN_ID"
