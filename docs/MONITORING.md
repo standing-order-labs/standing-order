@@ -7,7 +7,7 @@ The following example starts at a known ledger and asks for contract events:
 
 ```bash
 export RPC_URL=https://soroban-testnet.stellar.org
-export CONTRACT_ID=CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4
+export CONTRACT_ID=CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I
 export START_LEDGER=<RECENT_LEDGER> # must be inside the RPC retention window
 
 curl -sS "$RPC_URL" \

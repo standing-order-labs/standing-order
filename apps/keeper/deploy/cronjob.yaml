@@ -35,8 +35,8 @@ metadata:
 data:
   STELLAR_RPC_URL: "https://soroban-testnet.stellar.org"
   NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
-  # The v0.2.0 testnet deployment (docs/deployments/testnet.md).
-  CONTRACT_ID: "CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4"
+  # The v0.3.0 testnet deployment (docs/deployments/testnet.md).
+  CONTRACT_ID: "CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I"
   MAX_CHARGES_PER_TICK: "25"
   # Start with "true" (log due subscriptions, send nothing), then switch.
   DRY_RUN: "true"

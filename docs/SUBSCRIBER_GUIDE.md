@@ -47,7 +47,7 @@ the plan ID supplied by the merchant, and a finite allowance. `live_until_ledger
 is the token allowance expiry, not a subscription end date.
 
 ```sh
-CONTRACT_ID="CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4"
+CONTRACT_ID="CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I"
 SUBSCRIBER="$(stellar keys address <SUBSCRIBER_IDENTITY>)"
 
 stellar contract invoke \

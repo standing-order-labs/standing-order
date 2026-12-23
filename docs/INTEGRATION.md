@@ -3,7 +3,7 @@
 A walkthrough for accepting recurring payments with the `subscription-manager` contract: create a plan,
 have a subscriber approve and subscribe, run a keeper to collect due charges, and cancel.
 
-> **Status:** `subscription-manager` is `v0.2.0`, a hardened **testnet** release. It has **not been
+> **Status:** `subscription-manager` is `v0.3.0`, a hardened **testnet** release. It has **not been
 > audited**. Do not use it with real funds, and do not deploy it, or rely on it, in production.
 
 For the full function-by-function reference instead of a walkthrough, see [`API.md`](API.md).
@@ -22,7 +22,7 @@ For the full function-by-function reference instead of a walkthrough, see [`API.
   [`deployments/testnet.md`](deployments/testnet.md):
 
   ```text
-  CONTRACT_ID=CDQLKZDCNTWQS7BFFTILQQEG37K2OV5HV2GR6A5QZZZUUNWER7UQPEH4
+  CONTRACT_ID=CCBRIU3PTRLFZIE7FH2FNEW4L4TXZUIZZYDIC4WY67NT6ECLVGFOO25I
   ```
 
   The commands below assume that id is exported as `$CONTRACT_ID`; substitute your own deployment's id if
