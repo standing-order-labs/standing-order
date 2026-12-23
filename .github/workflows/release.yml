@@ -3,6 +3,14 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Rebuild the draft for a tag that already exists, for example after a
+  # workflow fix. Tags are never moved, so the tag's own run can't be repaired.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build, such as v0.3.0
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -10,12 +18,15 @@ permissions:
 env:
   # Keep in sync with the stellar-cli version used in ci.yml.
   STELLAR_CLI_VERSION: 25.2.0
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   wasm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
@@ -24,7 +35,8 @@ jobs:
           curl -sL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
           stellar --version
       - name: Build and optimize
-        run: ./scripts/build.sh subscription-manager
+        # Through bash: the v0.3.0 tag has build.sh without its executable bit.
+        run: bash scripts/build.sh subscription-manager
       - name: Compute SHA-256
         run: |
           cd target/wasm32v1-none/release
@@ -34,6 +46,7 @@ jobs:
         with:
           # A maintainer adds the notes and publishes it: see docs/RELEASING.md.
           draft: true
+          tag_name: ${{ env.RELEASE_TAG }}
           files: |
             target/wasm32v1-none/release/subscription_manager.optimized.wasm
             target/wasm32v1-none/release/subscription_manager.optimized.wasm.sha256
