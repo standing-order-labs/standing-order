@@ -11,5 +11,13 @@
     "test:scripts": "node --test scripts/check-doc-links.test.mjs scripts/pr-guard.test.mjs",
     "lint": "npm run lint -w apps/keeper",
     "format:check": "npm run format:check -w apps/keeper"
+  },
+  "overrides": {
+    "@stellar/stellar-sdk": {
+      "axios": "^1.21.0"
+    },
+    "@stellar/freighter-api": {
+      "semver": "^7.8.6"
+    }
   }
 }
