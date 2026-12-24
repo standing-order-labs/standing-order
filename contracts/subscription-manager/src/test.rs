@@ -5514,6 +5514,7 @@ mod sequences {
         plans: StdVec<u64>,
         plan_merchants: StdVec<Address>,
         subs: StdVec<u64>,
+        supply: i128,
     }
 
     impl World<'_> {
@@ -5599,6 +5600,7 @@ mod sequences {
             plans.push(plan_id);
             plan_merchants.push(merchant);
         }
+        let supply = holders.iter().map(|a| c.token.balance(a)).sum();
         World {
             c,
             users,
@@ -5607,6 +5609,7 @@ mod sequences {
             plans,
             plan_merchants,
             subs: StdVec::new(),
+            supply,
         }
     }
 
@@ -5778,6 +5781,8 @@ mod sequences {
                 // Include the complete operation sequence in assertion failures.
                 let context = format!("step {step}, operation: {operation:?}, sequence: {ops:?}");
                 // Token supply is conserved and nobody goes negative.
+                let total: i128 = after.balances.iter().sum();
+                prop_assert_eq!(total, w.supply, "{}: token supply changed", context);
                 prop_assert!(
                     after.balances.iter().all(|balance| *balance >= 0),
                     "{}: negative token balance",
