@@ -5747,8 +5747,12 @@ mod sequences {
                                     ids.push_back(*id);
                                 }
                             }
-                            // Mode 3: include an active subscription belonging to another user.
+                            // Mode 3: valid ID followed by a foreign subscriber's ID.
                             _ => {
+                                if let Some(id) = active_ids.first() {
+                                    ids.push_back(*id);
+                                }
+
                                 let foreign_id = before
                                     .subs
                                     .iter()
