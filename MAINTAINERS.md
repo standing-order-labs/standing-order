@@ -6,7 +6,7 @@
 
 ## Responsibilities
 
-- Review pull requests and aim to give a first response within two business days.
+- Review pull requests and aim to give a first response within 5 business days.
 - Triage new issues, keep acceptance criteria clear and labels accurate.
 - Cut releases following [docs/RELEASING.md](docs/RELEASING.md).
 - Handle security reports privately, as described in [SECURITY.md](SECURITY.md).

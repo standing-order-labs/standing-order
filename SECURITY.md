@@ -25,7 +25,7 @@ Please include:
 
 ## What to expect
 
-- We aim to acknowledge reports within 5 days.
+- We aim to acknowledge reports within 5 business days.
 - We will keep you updated on the fix and ask before publishing details.
 - We credit reporters in the changelog unless you prefer to stay anonymous.
 
