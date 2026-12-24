@@ -5429,14 +5429,15 @@ mod sequences {
     extern crate std;
 
     use proptest::prelude::*;
-    use soroban_sdk::{testutils::Address as _, Address, Env};
-    use std::{vec, vec::Vec as StdVec};
+    use soroban_sdk::{testutils::Address as _, Address, Env, Vec as SorobanVec};
+    use std::{format, vec, vec::Vec as StdVec};
 
     use super::{advance, allow_test_token, setup, Ctx, APPROVE_UNTIL, PERIOD, PRICE};
-    use crate::{Subscription, MIN_PERIOD_SECS};
+    use crate::{Subscription, SubscriptionStatus, MIN_PERIOD_SECS};
 
     const USERS: usize = 3;
     const PLANS: usize = 2;
+    const MERCHANTS: usize = 4;
     /// What each subscriber is minted. Allowances are drawn below this, so
     /// some charges fail for lack of allowance and others for lack of funds.
     const MINTED: i128 = 6 * PRICE;
@@ -5451,14 +5452,41 @@ mod sequences {
         Charge(usize),
         Cancel(usize),
         Advance(u64),
+        NominateMerchant {
+            plan: usize,
+            merchant: usize,
+        },
+        AcceptMerchant(usize),
+        Pause,
+        Unpause,
+        DeactivatePlan(usize),
+        CancelMany {
+            user: usize,
+            selection: usize,
+            mode: usize,
+        },
     }
 
     fn op() -> impl Strategy<Value = Op> {
         prop_oneof![
-            3 => (0..USERS, 0..PLANS).prop_map(|(user, plan)| Op::Subscribe { user, plan }),
+            3 => (0..USERS, 0..PLANS)
+                .prop_map(|(user, plan)| Op::Subscribe { user, plan }),
             4 => any::<usize>().prop_map(Op::Charge),
             1 => any::<usize>().prop_map(Op::Cancel),
             3 => (0..(2 * PERIOD)).prop_map(Op::Advance),
+
+            2 => (0..PLANS, 0..MERCHANTS)
+                .prop_map(|(plan, merchant)| Op::NominateMerchant { plan, merchant }),
+            2 => (0..PLANS).prop_map(Op::AcceptMerchant),
+            1 => Just(Op::Pause),
+            1 => Just(Op::Unpause),
+            1 => (0..PLANS).prop_map(Op::DeactivatePlan),
+            3 => (0..USERS, any::<usize>(), 0usize..4)
+                .prop_map(|(user, selection, mode)| Op::CancelMany {
+                    user,
+                    selection,
+                    mode,
+                }),
         ]
     }
 
@@ -5470,6 +5498,11 @@ mod sequences {
         balances: StdVec<i128>,
         sub_count: u64,
         active_per_plan: StdVec<u32>,
+        paused: bool,
+        plan_merchants: StdVec<Address>,
+        plan_active: StdVec<bool>,
+        pending_merchants: StdVec<Option<Address>>,
+        merchant_plans: StdVec<StdVec<u64>>,
     }
 
     struct World<'a> {
@@ -5477,7 +5510,9 @@ mod sequences {
         users: StdVec<Address>,
         /// Every address that can hold the token: users, merchants, contract.
         holders: StdVec<Address>,
+        merchants: StdVec<Address>,
         plans: StdVec<u64>,
+        plan_merchants: StdVec<Address>,
         subs: StdVec<u64>,
         supply: i128,
     }
@@ -5501,6 +5536,33 @@ mod sequences {
                     .iter()
                     .map(|p| self.c.client.active_subscriber_count(p))
                     .collect(),
+                paused: self.c.client.is_paused(),
+                plan_merchants: self
+                    .plans
+                    .iter()
+                    .map(|p| self.c.client.get_plan(p).merchant)
+                    .collect(),
+                plan_active: self
+                    .plans
+                    .iter()
+                    .map(|p| self.c.client.get_plan(p).active)
+                    .collect(),
+                pending_merchants: self
+                    .plans
+                    .iter()
+                    .map(|p| self.c.client.get_pending_merchant(p))
+                    .collect(),
+                merchant_plans: self
+                    .merchants
+                    .iter()
+                    .map(|merchant| {
+                        self.c
+                            .client
+                            .list_plans(merchant, &0, &100)
+                            .iter()
+                            .collect()
+                    })
+                    .collect(),
             }
         }
     }
@@ -5519,23 +5581,33 @@ mod sequences {
             holders.push(user.clone());
             users.push(user);
         }
-        let mut plans = StdVec::new();
-        for (i, period) in periods.into_iter().enumerate() {
+        // Create all possible merchants and include them in balance tracking.
+        let mut merchants = StdVec::new();
+        for _ in 0..MERCHANTS {
             let merchant = Address::generate(env);
             holders.push(merchant.clone());
+            merchants.push(merchant);
+        }
+        let mut plans = StdVec::new();
+        let mut plan_merchants = StdVec::new();
+        for (i, period) in periods.into_iter().enumerate() {
+            let merchant = merchants[i].clone();
             // Different prices per plan, so a mix-up between plans shows up in balances.
             let amount = PRICE * (i as i128 + 1);
-            plans.push(
-                c.client
-                    .create_plan(&merchant, &c.token.address, &amount, &period),
-            );
+            let plan_id = c
+                .client
+                .create_plan(&merchant, &c.token.address, &amount, &period);
+            plans.push(plan_id);
+            plan_merchants.push(merchant);
         }
         let supply = holders.iter().map(|a| c.token.balance(a)).sum();
         World {
             c,
             users,
             holders,
+            merchants,
             plans,
+            plan_merchants,
             subs: StdVec::new(),
             supply,
         }
@@ -5554,53 +5626,329 @@ mod sequences {
         ) {
             let env = Env::default();
             let mut w = world(&env, periods, allowances);
-
-            for op in ops {
+            for (step, operation) in ops.iter().cloned().enumerate() {
                 let before = w.snapshot();
-                let ok = match op {
+                // Remember which subscription is being charged so we can verify
+                // the exact merchant that received the payment.
+                let charged_subscription = match &operation {
+                    Op::Charge(n) if !w.subs.is_empty() => {
+                        let index = *n % w.subs.len();
+                        Some(index)
+                    }
+                    _ => None,
+                };
+                let ok = match &operation {
                     Op::Subscribe { user, plan } => {
-                        match w.c.client.try_subscribe(&w.users[user], &w.plans[plan]) {
+                        match w.c.client.try_subscribe(&w.users[*user], &w.plans[*plan]) {
                             Ok(Ok(id)) => {
-                                prop_assert!(!w.subs.contains(&id), "subscription ids are never reused");
+                                prop_assert!(
+                                    !w.subs.contains(&id),
+                                    "step {step}: subscription ID was reused; ops: {ops:?}"
+                                );
                                 w.subs.push(id);
                                 true
                             }
                             _ => false,
                         }
                     }
-                    Op::Charge(n) if !w.subs.is_empty() => {
-                        let id = w.subs[n % w.subs.len()];
-                        matches!(w.c.client.try_charge(&id), Ok(Ok(())))
+                    Op::Charge(n) => {
+                        if w.subs.is_empty() {
+                            false
+                        } else {
+                            let id = w.subs[*n % w.subs.len()];
+                            matches!(w.c.client.try_charge(&id), Ok(Ok(())))
+                        }
                     }
-                    Op::Cancel(n) if !w.subs.is_empty() => {
-                        let id = w.subs[n % w.subs.len()];
-                        matches!(w.c.client.try_cancel(&id), Ok(Ok(())))
+                    Op::Cancel(n) => {
+                        if w.subs.is_empty() {
+                            false
+                        } else {
+                            let id = w.subs[*n % w.subs.len()];
+                            matches!(w.c.client.try_cancel(&id), Ok(Ok(())))
+                        }
                     }
                     Op::Advance(secs) => {
-                        advance(&env, secs);
+                        advance(&env, *secs);
                         true
                     }
-                    // Charge or cancel before anything exists: nothing to do.
-                    _ => continue,
+                    Op::NominateMerchant { plan, merchant } => {
+                        let plan_id = w.plans[*plan];
+                        let new_merchant = &w.merchants[*merchant];
+                        matches!(
+                            w.c.client.try_nominate_merchant(&plan_id, new_merchant),
+                            Ok(Ok(()))
+                        )
+                    }
+                    Op::AcceptMerchant(plan) => {
+                        let plan_id = w.plans[*plan];
+                        let result = matches!(
+                            w.c.client.try_accept_merchant(&plan_id),
+                            Ok(Ok(()))
+                        );
+                        if result {
+                            if let Some(new_merchant) = before.pending_merchants[*plan].clone() {
+                                w.plan_merchants[*plan] = new_merchant;
+                            }
+                        }
+                        result
+                    }
+                    Op::Pause => {
+                        matches!(w.c.client.try_pause(), Ok(Ok(())))
+                    }
+                    Op::Unpause => {
+                        matches!(w.c.client.try_unpause(), Ok(Ok(())))
+                    }
+                    Op::DeactivatePlan(plan) => {
+                        let plan_id = w.plans[*plan];
+                        matches!(
+                            w.c.client.try_deactivate_plan(&plan_id),
+                            Ok(Ok(()))
+                        )
+                    }
+                    Op::CancelMany {user, selection, mode} => {
+                        let subscriber = &w.users[*user];
+                        let mut ids = SorobanVec::new(&env);
+                        // Collect active subscriptions belonging to the selected subscriber.
+                        let active_ids: StdVec<u64> = before
+                            .subs
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, sub)| {
+                                if sub.subscriber == *subscriber
+                                    && sub.status == SubscriptionStatus::Active
+                                {
+                                    Some(w.subs[index])
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        match mode {
+                            // Mode 0: valid batch (possibly empty).
+                            0 => {
+                                for (index, id) in active_ids.iter().enumerate() {
+                                    if (index + *selection) % 2 == 0 {
+                                        ids.push_back(*id);
+                                    }
+                                }
+                            }
+                            // Mode 1: valid ID followed by an unknown subscription ID.
+                            1 => {
+                                if let Some(id) = active_ids.first() {
+                                    ids.push_back(*id);
+                                }
+                                ids.push_back(u64::MAX);
+                            }
+                            // Mode 2: valid ID followed by a duplicate subscription ID.
+                            2 => {
+                                if active_ids.len() >= 2 {
+                                    ids.push_back(active_ids[0]);
+                                    ids.push_back(active_ids[1]);
+                                    ids.push_back(active_ids[1]);
+                                } else if let Some(id) = active_ids.first() {
+                                    ids.push_back(*id);
+                                    ids.push_back(*id);
+                                }
+                            }
+                            // Mode 3: valid ID followed by a foreign subscriber's ID.
+                            _ => {
+                                if let Some(id) = active_ids.first() {
+                                    ids.push_back(*id);
+                                }
+
+                                let foreign_id = before
+                                    .subs
+                                    .iter()
+                                    .enumerate()
+                                    .find(|(_, sub)| {
+                                        sub.subscriber != *subscriber
+                                            && sub.status == SubscriptionStatus::Active
+                                    })
+                                    .map(|(index, _)| w.subs[index]);
+
+                                if let Some(id) = foreign_id {
+                                    ids.push_back(id);
+                                }
+                            }
+                        }
+                        matches!(
+                            w.c.client.try_cancel_many(subscriber, &ids),
+                            Ok(Ok(()))
+                        )
+                    }
                 };
                 let after = w.snapshot();
-
+                // Include the complete operation sequence in assertion failures.
+                let context = format!("step {step}, operation: {operation:?}, sequence: {ops:?}");
                 // Token supply is conserved and nobody goes negative.
                 let total: i128 = after.balances.iter().sum();
-                prop_assert_eq!(total, w.supply);
-                prop_assert!(after.balances.iter().all(|b| *b >= 0));
-
+                prop_assert_eq!(total, w.supply, "{}: token supply changed", context);
+                prop_assert!(
+                    after.balances.iter().all(|balance| *balance >= 0),
+                    "{}: negative token balance",
+                    context
+                );
                 // Schedules and charge counts never move backwards.
                 for (old, new) in before.subs.iter().zip(after.subs.iter()) {
-                    prop_assert!(new.next_charge >= old.next_charge);
-                    prop_assert!(new.charges >= old.charges);
-                    prop_assert_eq!(&new.subscriber, &old.subscriber);
-                    prop_assert_eq!(new.plan_id, old.plan_id);
+                    prop_assert!(
+                        new.next_charge >= old.next_charge,
+                        "{}: next_charge moved backwards",
+                        context
+                    );
+                    prop_assert!(
+                        new.charges >= old.charges,
+                        "{}: charge count moved backwards",
+                        context
+                    );
+                    prop_assert_eq!(
+                        &new.subscriber,
+                        &old.subscriber,
+                        "{}: subscription subscriber changed",
+                        context
+                    );
+                    prop_assert_eq!(
+                        new.plan_id,
+                        old.plan_id,
+                        "{}: subscription plan changed",
+                        context
+                    );
                 }
-
-                // A failed call leaves everything exactly as it was.
+                // A failed operation must leave contract and token state unchanged.
                 if !ok {
-                    prop_assert_eq!(&after, &before);
+                    prop_assert_eq!(
+                        &after,
+                        &before,
+                        "{}: failed operation changed state",
+                        context
+                    );
+                }
+                // Every plan's stored active count must equal the actual number
+                // of active subscriptions belonging to that plan.
+                for (plan_index, plan_id) in w.plans.iter().enumerate() {
+                    let actual_count = after
+                        .subs
+                        .iter()
+                        .filter(|sub| {
+                            sub.plan_id == *plan_id
+                                && sub.status == SubscriptionStatus::Active
+                        })
+                        .count() as u32;
+
+                        prop_assert_eq!(
+                            after.active_per_plan[plan_index],
+                            actual_count,
+                            "{}: active subscriber count mismatch for plan {}",
+                            context,
+                            plan_id
+                        );
+                }
+                prop_assert_eq!(
+                    after.sub_count,
+                    w.subs.len() as u64,
+                    "{}: total subscription count mismatch",
+                    context
+                );
+
+                // The contract's merchant ownership must match our expected model.
+                for (plan_index, expected_merchant) in w.plan_merchants.iter().enumerate() {
+                    prop_assert_eq!(
+                        &after.plan_merchants[plan_index],
+                        expected_merchant,
+                        "{}: unexpected merchant for plan {}",
+                        context,
+                        w.plans[plan_index]
+                    );
+                }
+                // Every plan must appear in exactly one merchant's plan list,
+                // and that list must belong to its current merchant.
+                for (plan_index, plan_id) in w.plans.iter().enumerate() {
+                    let occurrences = after
+                        .merchant_plans
+                        .iter()
+                        .filter(|plans| plans.contains(plan_id))
+                        .count();
+                        prop_assert_eq!(
+                            occurrences,
+                            1,
+                            "{}: plan {} must appear in exactly one merchant list",
+                            context,
+                            plan_id
+                        );
+                    let owner_index = w
+                        .merchants
+                        .iter()
+                        .position(|merchant| merchant == &w.plan_merchants[plan_index])
+                        .expect("current merchant must be in the merchant pool");
+                        prop_assert!(
+                            after.merchant_plans[owner_index].contains(plan_id),
+                            "{}: plan {} missing from its current merchant's list",
+                            context,
+                            plan_id
+                        );
+                }
+                // A successful charge must pay the plan's current merchant.
+                if ok {
+                    if let Some(sub_index) = charged_subscription {
+                        let subscription = &before.subs[sub_index];
+                        let plan_index = w
+                            .plans
+                            .iter()
+                            .position(|plan_id| *plan_id == subscription.plan_id)
+                            .expect("subscription must reference a known plan");
+                            prop_assert!(
+                                !before.paused,
+                                "{}: charge succeeded while contract was paused",
+                                context
+                            );
+                            prop_assert!(
+                                before.plan_active[plan_index],
+                                "{}: charge succeeded for an inactive plan",
+                                context
+                            );
+                        let merchant = &before.plan_merchants[plan_index];
+                        let merchant_holder_index = w
+                            .holders
+                            .iter()
+                            .position(|holder| holder == merchant)
+                            .expect("merchant must be tracked as a token holder");
+                        let amount = PRICE * (plan_index as i128 + 1);
+                        prop_assert_eq!(
+                            after.balances[merchant_holder_index],
+                            before.balances[merchant_holder_index] + amount,
+                            "{}: charge did not pay the current merchant",
+                            context
+                        );
+                        let subscriber_holder_index = w
+                            .holders
+                            .iter()
+                            .position(|holder| holder == &subscription.subscriber)
+                            .expect("subscriber must be tracked as a token holder");
+                        prop_assert_eq!(
+                            after.balances[subscriber_holder_index],
+                            before.balances[subscriber_holder_index] - amount,
+                            "{}: charge did not debit the subscriber correctly",
+                            context
+                        );
+                    }
+                }
+                // Paused contracts and inactive plans must reject charges.
+                if let Op::Charge(n) = &operation {
+                    if !w.subs.is_empty() {
+                        let sub_index = *n % w.subs.len();
+                        let subscription = &before.subs[sub_index];
+                        let plan_index = w
+                            .plans
+                            .iter()
+                            .position(|plan_id| *plan_id == subscription.plan_id)
+                            .expect("subscription must reference a known plan");
+                        if before.paused || !before.plan_active[plan_index] {
+                            prop_assert!(
+                                !ok,
+                                "{}: charge unexpectedly succeeded while paused or inactive",
+                                context
+                            );
+                        }
+                    }
                 }
             }
         }
