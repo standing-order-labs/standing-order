@@ -33,7 +33,7 @@ Typos, formatting tweaks and cosmetic restyling. Fix these directly in a small p
 1. Comment on the issue to claim it and wait to be assigned. One claim per person at a time.
 2. Fork, branch, implement, and run the checks in [DEVELOPMENT.md](DEVELOPMENT.md).
 3. Open a pull request whose description includes `Closes #<issue number>`.
-4. A maintainer reviews it using [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md). We aim to respond within two business days.
+4. A maintainer reviews it using [REVIEW_GUIDELINES.md](REVIEW_GUIDELINES.md). We aim to give a first response within 5 business days.
 5. Claims with no activity for two weeks are released so someone else can take the issue.
 
 ## Labels
