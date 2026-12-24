@@ -1,0 +1,29 @@
+name: Rust tests (macOS)
+
+# Kept apart from ci.yml because GitHub sometimes has no macOS runner free and
+# cancels the job. In ci.yml that marked the whole CI run, and its badge, as failed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Rust tests (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-tests-macos-latest
+      - name: Run workspace tests
+        run: cargo test --workspace
