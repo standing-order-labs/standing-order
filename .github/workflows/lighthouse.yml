@@ -33,7 +33,7 @@ jobs:
       - name: Build web app
         run: npm run build -w apps/web
       - name: Enforce Lighthouse budgets
-        uses: treosh/lighthouse-ci-action@v12
+        uses: treosh/lighthouse-ci-action@v13
         with:
           configPath: apps/web/lighthouserc.json
           uploadArtifacts: true
