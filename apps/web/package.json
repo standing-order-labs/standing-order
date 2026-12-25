@@ -15,7 +15,7 @@
   "dependencies": {
     "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.4.0",
-    "next": "^16.5.1",
+    "next": "^16.5.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
@@ -26,6 +26,6 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
