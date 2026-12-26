@@ -1,10 +1,21 @@
+<!-- markdownlint-disable MD033 MD041 -->
+<p align="center">
+  <img src="docs/assets/banner.svg" width="100%" alt="Standing Order: pull-based recurring payments for Stellar. Four calendar payments in a row, three paid, and a line marked allowance that stops the fourth.">
+</p>
+
+<p align="center">
+  <a href="https://github.com/standing-order-labs/standing-order/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/standing-order-labs/standing-order/ci.yml?branch=main&amp;style=for-the-badge&amp;label=CI" height="20" alt="CI"></a>
+  <a href="https://github.com/standing-order-labs/standing-order/releases/latest"><img src="https://img.shields.io/github/v/release/standing-order-labs/standing-order?style=for-the-badge&amp;color=0969da" height="20" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-57606a?style=for-the-badge" height="20" alt="License: Apache-2.0"></a>
+  <a href="docs/MAINNET_READINESS.md"><img src="https://img.shields.io/badge/status-pre--audit%20%C2%B7%20testnet-d4541b?style=for-the-badge" height="20" alt="Status: pre-audit, testnet"></a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/getting%20started-guide-4048b5?style=for-the-badge" height="20" alt="Getting started"></a>
+  <a href="https://github.com/standing-order-labs/standing-order/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22"><img src="https://img.shields.io/github/issues/standing-order-labs/standing-order/good%20first%20issue?style=for-the-badge&amp;label=good%20first%20issues&amp;color=7057ff" height="20" alt="Open good first issues"></a>
+</p>
+<!-- markdownlint-enable MD033 MD041 -->
+
 # Standing Order
 
 **Pull-based recurring payments for Stellar. Subscriptions, memberships and salaries as a Soroban primitive.**
-
-[![CI](https://github.com/standing-order-labs/standing-order/actions/workflows/ci.yml/badge.svg)](https://github.com/standing-order-labs/standing-order/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-![Status: testnet](https://img.shields.io/badge/status-pre--audit%20%C2%B7%20testnet-orange)
 
 Stellar has fast, cheap stablecoin payments, but no standard way to say *"charge me 10 USDC every month until I cancel."*
 Standing Order is an open-source Soroban contract that fills that gap: merchants publish plans, subscribers opt in once, and anyone can trigger each due payment. Funds move straight from subscriber to merchant, and the contract never holds a balance.
