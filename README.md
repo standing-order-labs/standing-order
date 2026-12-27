@@ -46,19 +46,17 @@ Other recurring-payment and streaming projects exist in the Stellar ecosystem. S
 
 ## How it works
 
-```text
-Merchant                    Subscriber                 Keeper (anyone)
-   |  create_plan(token, amount, period)                     |
-   |------------------------>|                               |
-   |                         | subscribe_with_approval(plan_id, allowance, expiry)
-   |                         |   -> approves future charges and pays period 1
-   |                         | (or approve(contract, ...) then subscribe(plan_id))
-   |                         |                               |
-   |                         |        (one period later)     |
-   |                         |                               | charge(sub_id)
-   |<-------------------------- transfer_from(subscriber -> merchant)
-   |                         | cancel(sub_id) at any time    |
+```mermaid
+flowchart LR
+    A[Merchant<br/>publishes a plan<br/><b>create_plan</b>] --> B[Subscriber sets an<br/>allowance and joins<br/><b>subscribe_with_approval</b>]
+    B -->|first period paid,<br/>or free trial| C[Each period, anyone<br/>triggers the payment<br/><b>charge</b>]
+    C -->|within the<br/>allowance| D[Tokens go from<br/>subscriber to merchant]
+    D -->|next period| C
+    C -->|allowance or<br/>balance too low| E[Refused,<br/>nothing moves]
+    B -->|at any time| F[Subscriber stops<br/>future payments<br/><b>cancel</b>]
 ```
+
+Subscribers can also call `approve` on the token first and then `subscribe`.
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for storage layout, authorization model, and security notes. The full [`docs/API.md`](docs/API.md) reference documents every public function with its caller, parameters, errors and events. A developer integrating against a live deployment should start with [`docs/INTEGRATION.md`](docs/INTEGRATION.md) instead, which walks through creating a plan, subscribing, running a keeper, and cancelling. Indexer authors can use the typed [event schema](docs/EVENT_SCHEMA.md) to decode contract logs. Practical answers about transaction fees, failed charges, cancellation, allowance revocation, and other operational questions live in [`docs/FAQ.md`](docs/FAQ.md). To exercise the live testnet contract yourself, step by step, see [`docs/TESTNET_WALKTHROUGH.md`](docs/TESTNET_WALKTHROUGH.md).
 
