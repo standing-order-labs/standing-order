@@ -79,7 +79,7 @@ open target/llvm-cov/html/index.html   # or `xdg-open` on Linux
 
 ## Reviews
 
-Maintainers aim to respond within a few days. Be kind in review; see the [Code of Conduct](CODE_OF_CONDUCT.md).
+Maintainers aim to give a first response within 5 business days. Be kind in review; see the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
