@@ -10,7 +10,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ### Security
 
-- `axios` 1.21.0 and `semver` 7.8.6 through npm overrides, because the Stellar packages pin vulnerable versions.
+- `axios` 1.22.0 and `semver` 7.8.6 through npm overrides, because the Stellar packages pin vulnerable versions.
 
 ## [0.3.0] - 2026-12-23
 
